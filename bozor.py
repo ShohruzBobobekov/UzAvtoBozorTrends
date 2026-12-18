@@ -101,6 +101,9 @@ def kanal_videolari(kid, chegara):
     kanal = root.findtext("a:title", "-", NS)
     for e in root.findall("a:entry", NS):
         sana = datetime.fromisoformat(e.findtext("a:published", "", NS))
+        link = e.find("a:link", NS)
+        if link is not None and "/shorts/" in link.get("href", ""):
+            continue
         if sana >= chegara:
             yield {"id": e.findtext("yt:videoId", "", NS), "kanal": kanal,
                    "sarlavha": e.findtext("a:title", "-", NS), "joylangan": sana.date().isoformat()}
@@ -191,10 +194,12 @@ def main():
     KANAL_ID.write_text(json.dumps(kesh, ensure_ascii=False, indent=1), encoding="utf-8")
     navbat += sorted(kanaldan, key=lambda v: v["joylangan"], reverse=True)
 
-    bor, tanlangan = bajarilganlar(), []
+    bor, tanlangan, sarlavhalar = bajarilganlar(), [], set()
     for v in navbat:
-        if v["id"] not in bor:
+        kalit = (v["kanal"], v["sarlavha"])
+        if v["id"] not in bor and kalit not in sarlavhalar:
             bor.add(v["id"])
+            sarlavhalar.add(kalit)
             tanlangan.append(v)
     tanlangan = tanlangan[:maks]
     print(f"Ishlanadigan videolar: {len(tanlangan)}")

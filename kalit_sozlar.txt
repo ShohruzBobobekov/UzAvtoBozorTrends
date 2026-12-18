@@ -1,5 +1,33 @@
 # Sarlavhada shu so'zlardan biri bo'lsa, video olinadi. Har qatorda bitta so'z.
-narx
-нарх
+# Mashina bozori yoki mashina modeli tilga olingan videolar olinadi.
 bozor
 бозор
+cobalt
+кобалт
+damas
+дамас
+labo
+лабо
+nexia
+нексия
+матиз
+matiz
+spark
+спарк
+tico
+tiko
+тико
+gentra
+гентра
+lacetti
+ласетти
+tracker
+трекер
+onix
+оникс
+captiva
+каптива
+malibu
+малибу
+chevrolet
+шевроле

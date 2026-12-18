@@ -1,4 +1,4 @@
-Bu O'zbekistondagi mashina bozori videosi. Videodagi HAR BIR mashina uchun bitta yozuv tuz. Faqat videoda aytilgan yoki ko'ringan narsani yoz, taxmin qilma. Aytilmagan bo'lsa "-" yoz.
+Bu O'zbekistondagi mashina bozori videosi. Videodagi HAR BIR mashina uchun bitta yozuv tuz. Faqat videoda aytilgan yoki ko'ringan narsani yoz, taxmin qilma. Aytilmagan bo'lsa "-" yoz, "0" yozma. "0" faqat haqiqatan nol bo'lsa yoziladi (masalan bo'yalgan detal yo'q bo'lsa).
 
 Mashina maydonlari:
 - vaqt: mashina videoda ko'rsatilgan vaqt (masalan 05:12).
