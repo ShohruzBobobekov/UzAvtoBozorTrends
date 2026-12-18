@@ -13,8 +13,8 @@ on:
         description: "Qo'shimcha video linklari (bo'sh joy bilan ajrating)"
         default: ""
       model:
-        description: "Gemini modeli"
-        default: "gemini-3.8-flash"
+        description: "Gemini modellari (vergul bilan; birinchisi asosiy, band bo'lsa keyingisi)"
+        default: "gemini-4-hydrogen,gemini-3.8-flash"
 
 permissions:
   contents: write

@@ -121,7 +121,7 @@ def bajarilganlar():
     if not VIDEOLAR.exists():
         return set()
     with VIDEOLAR.open(encoding="utf-8-sig", newline="") as f:
-        return {r["video_id"] for r in csv.DictReader(f, delimiter=";") if r["holat"] == "ok"}
+        return {r["video_id"] for r in csv.DictReader(f, delimiter=";") if r["holat"].startswith("ok")}
 
 
 def yoz(fayl, sarlavhalar, qatorlar):
@@ -162,7 +162,7 @@ def tozala(qiymat):
 def main():
     kunlar = int(os.getenv("KUNLAR") or 7)
     maks = int(os.getenv("MAKS") or 15)
-    model = os.getenv("MODEL") or "gemini-3.8-flash"
+    modellar = [m.strip() for m in (os.getenv("MODEL") or "gemini-4-hydrogen,gemini-3.8-flash").split(",") if m.strip()]
     linklar = (os.getenv("LINKLAR") or "").split()
 
     DATA.mkdir(exist_ok=True)
@@ -203,19 +203,22 @@ def main():
     for i, v in enumerate(tanlangan, 1):
         print(f"[{i}/{len(tanlangan)}] {v['kanal']} | {v['sarlavha']}")
         meta = [v["id"], v["kanal"], v["sarlavha"], v["joylangan"]]
-        natija, holat = None, "ok"
-        for kutish in (30, 60, 120, None):
-            try:
-                natija = tahlil(client, model, shablon, v["id"])
-                break
-            except Exception as x:
-                holat = "xato: " + str(x)[:200].replace("\n", " ")
-                if not (vaqtinchalik_xato(x) and kutish):
+        natija, holat = None, ""
+        for model in modellar:
+            for kutish in (30, 60, None):
+                try:
+                    natija = tahlil(client, model, shablon, v["id"])
+                    holat = f"ok ({model})"
                     break
-                print(f"  Vaqtinchalik xato, {kutish} soniya kutamiz...")
-                time.sleep(kutish)
+                except Exception as x:
+                    holat = f"xato ({model}): " + str(x)[:200].replace("\n", " ")
+                    if not (vaqtinchalik_xato(x) and kutish):
+                        break
+                    print(f"  {model} band, {kutish} soniya kutamiz...")
+                    time.sleep(kutish)
+            if natija:
+                break
         if natija:
-            holat = "ok"
             yoz(MASHINALAR, META + ["olingan_sana", "bozor"] + MAYDONLAR,
                 [meta + [tozala(natija.olingan_sana), tozala(natija.bozor)] + [tozala(getattr(m, k)) for k in MAYDONLAR] for m in natija.mashinalar])
             yoz(KUZATUVLAR, META + ["kuzatuv"], [meta + [k] for k in natija.kuzatuvlar])
