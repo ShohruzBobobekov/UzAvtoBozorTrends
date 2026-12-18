@@ -1,0 +1,7 @@
+# Sarlavhasida shu so'zlar bor videolar mashina bozori videosi hisoblanadi va birinchi navbatda olinadi.
+# Qolgan videolar (diler, avtosalon) faqat oxirida va cheklangan sonda olinadi.
+bozor
+бозор
+sergeli
+сергели
+сергили

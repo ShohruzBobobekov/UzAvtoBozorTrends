@@ -120,6 +120,11 @@ def qolda_berilgan(link):
     return {"id": vid, "kanal": info.get("author_name", "-"), "sarlavha": info.get("title", "-"), "joylangan": "-"}
 
 
+def sozlar_royxati(fayl):
+    return [s.strip().lower() for s in Path(fayl).read_text(encoding="utf-8").splitlines()
+            if s.strip() and not s.startswith("#")]
+
+
 def bajarilganlar():
     if not VIDEOLAR.exists():
         return set()
@@ -165,13 +170,14 @@ def tozala(qiymat):
 def main():
     kunlar = int(os.getenv("KUNLAR") or 7)
     maks = int(os.getenv("MAKS") or 15)
+    diler_maks = int(os.getenv("DILER") or 3)
     modellar = [m.strip() for m in (os.getenv("MODEL") or "gemini-4-hydrogen,gemini-3.8-flash").split(",") if m.strip()]
     linklar = (os.getenv("LINKLAR") or "").split()
 
     DATA.mkdir(exist_ok=True)
     shablon = Path("shablon.txt").read_text(encoding="utf-8")
-    sozlar = [s.strip().lower() for s in Path("kalit_sozlar.txt").read_text(encoding="utf-8").splitlines()
-              if s.strip() and not s.startswith("#")]
+    bozor_sozlari = sozlar_royxati("bozor_sozlar.txt")
+    sozlar = sozlar_royxati("kalit_sozlar.txt") + bozor_sozlari
     kesh = json.loads(KANAL_ID.read_text(encoding="utf-8")) if KANAL_ID.exists() else {}
     chegara = datetime.now(timezone.utc) - timedelta(days=kunlar)
 
@@ -187,17 +193,24 @@ def main():
             continue
         try:
             for v in kanal_videolari(kanal_idsi(manzil, kesh), chegara):
-                if any(s in v["sarlavha"].lower() for s in sozlar):
+                sarlavha = v["sarlavha"].lower()
+                if any(s in sarlavha for s in sozlar):
+                    v["bozor_videosi"] = any(s in sarlavha for s in bozor_sozlari)
                     kanaldan.append(v)
         except Exception as x:
             print("Kanal xatosi:", manzil, x)
     KANAL_ID.write_text(json.dumps(kesh, ensure_ascii=False, indent=1), encoding="utf-8")
-    navbat += sorted(kanaldan, key=lambda v: v["joylangan"], reverse=True)
+    kanaldan.sort(key=lambda v: v["joylangan"], reverse=True)
+    navbat += [v for v in kanaldan if v["bozor_videosi"]] + [v for v in kanaldan if not v["bozor_videosi"]]
 
-    bor, tanlangan, sarlavhalar = bajarilganlar(), [], set()
+    bor, tanlangan, sarlavhalar, diler_soni = bajarilganlar(), [], set(), 0
     for v in navbat:
         kalit = (v["kanal"], v["sarlavha"])
         if v["id"] not in bor and kalit not in sarlavhalar:
+            if not v.get("bozor_videosi", True):
+                if diler_soni >= diler_maks:
+                    continue
+                diler_soni += 1
             bor.add(v["id"])
             sarlavhalar.add(kalit)
             tanlangan.append(v)

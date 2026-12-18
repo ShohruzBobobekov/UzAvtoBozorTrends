@@ -1,7 +1,5 @@
 # Sarlavhada shu so'zlardan biri bo'lsa, video olinadi. Har qatorda bitta so'z.
-# Mashina bozori yoki mashina modeli tilga olingan videolar olinadi.
-bozor
-бозор
+# Mashina modeli yoki brendi tilga olingan videolar olinadi (bozor so'zlari bozor_sozlar.txt da).
 cobalt
 кобалт
 damas

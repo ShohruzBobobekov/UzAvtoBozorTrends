@@ -9,6 +9,9 @@ on:
       maks:
         description: "Bir marta ishga tushganda nechta video"
         default: "15"
+      diler:
+        description: "Bozor bo'lmagan videolar (diler, avtosalon) soni"
+        default: "3"
       linklar:
         description: "Qo'shimcha video linklari (bo'sh joy bilan ajrating)"
         default: ""
@@ -37,6 +40,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           KUNLAR: ${{ inputs.kunlar }}
           MAKS: ${{ inputs.maks }}
+          DILER: ${{ inputs.diler }}
           LINKLAR: ${{ inputs.linklar }}
           MODEL: ${{ inputs.model }}
       - if: always()
