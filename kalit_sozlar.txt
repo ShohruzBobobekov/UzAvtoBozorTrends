@@ -31,3 +31,39 @@ malibu
 малибу
 chevrolet
 шевроле
+# Haval
+haval
+хавал
+хавейл
+jolion
+жолион
+dargo
+дарго
+# Chery
+chery
+чери
+черри
+tiggo
+тигго
+тиго
+arrizo
+арризо
+# BYD
+byd
+chazor
+чазор
+song plus
+сонг плюс
+seagull
+# Kia
+kia
+киа
+sonet
+сонет
+k5
+sportage
+спортейдж
+seltos
+селтос
+sorento
+соренто
