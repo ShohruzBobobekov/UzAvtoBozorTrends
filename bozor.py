@@ -1,0 +1,224 @@
+import csv
+import json
+import os
+import re
+import time
+import urllib.request
+import xml.etree.ElementTree as ET
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from google import genai
+from google.genai import types
+from pydantic import BaseModel
+
+DATA = Path("data")
+MASHINALAR = DATA / "mashinalar.csv"
+KUZATUVLAR = DATA / "kuzatuvlar.csv"
+VIDEOLAR = DATA / "videolar.csv"
+KANAL_ID = DATA / "kanal_id.json"
+NS = {"a": "http://www.w3.org/2005/Atom", "yt": "http://www.youtube.com/xml/schemas/2015"}
+OEMBED = "https://www.youtube.com/oembed?format=json&url=https://www.youtube.com/watch?v={}"
+META = ["video_id", "kanal", "sarlavha", "joylangan"]
+
+
+class Mashina(BaseModel):
+    vaqt: str
+    model: str
+    pozitsiya: str
+    yil: str
+    probeg: str
+    dvigatel: str
+    uzatma: str
+    yoqilgi: str
+    ballon_hajmi: str
+    boyalgan_detallar: str
+    qaysi_detallar_boyalgan: str
+    avariya: str
+    qoshimcha_jihozlar: str
+    soralgan_narx: str
+    oxirgi_narx: str
+    oxirgi_narx_turi: str
+    xaridor_taklifi: str
+    valyuta: str
+    tolov_usuli: str
+    bolib_tolash_turi: str
+    boshlangich_tolov: str
+    kredit_qoldigi: str
+    oylik_tolov: str
+    qolgan_oylar: str
+    hujjat: str
+    ishonchnoma_muddati: str
+    sotish_sababi: str
+    noodatiy_holat: str
+    boshqa_izoh: str
+
+
+class Video(BaseModel):
+    olingan_sana: str
+    bozor: str
+    mashinalar: list[Mashina]
+    kuzatuvlar: list[str]
+
+
+MAYDONLAR = list(Mashina.model_fields)
+
+
+def olish(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept-Language": "en"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return r.read().decode("utf-8", "replace")
+
+
+def video_idsi(link):
+    m = re.search(r"(?:v=|youtu\.be/|shorts/|live/)([0-9A-Za-z_-]{11})", link)
+    return m.group(1) if m else None
+
+
+def kanal_idsi(manzil, kesh):
+    if manzil in kesh:
+        return kesh[manzil]
+    m = re.search(r"(UC[0-9A-Za-z_-]{22})", manzil)
+    if m:
+        kid = m.group(1)
+    else:
+        vid = video_idsi(manzil)
+        if vid:
+            url = json.loads(olish(OEMBED.format(vid)))["author_url"]
+        else:
+            url = manzil if manzil.startswith("http") else "https://www.youtube.com/" + manzil.lstrip("/")
+        html = olish(url)
+        m = re.search(r"channel_id=(UC[0-9A-Za-z_-]{22})", html) or re.search(r'"externalId":"(UC[0-9A-Za-z_-]{22})"', html)
+        if not m:
+            raise ValueError("kanal ID topilmadi")
+        kid = m.group(1)
+    kesh[manzil] = kid
+    return kid
+
+
+def kanal_videolari(kid, chegara):
+    root = ET.fromstring(olish(f"https://www.youtube.com/feeds/videos.xml?channel_id={kid}"))
+    kanal = root.findtext("a:title", "-", NS)
+    for e in root.findall("a:entry", NS):
+        sana = datetime.fromisoformat(e.findtext("a:published", "", NS))
+        if sana >= chegara:
+            yield {"id": e.findtext("yt:videoId", "", NS), "kanal": kanal,
+                   "sarlavha": e.findtext("a:title", "-", NS), "joylangan": sana.date().isoformat()}
+
+
+def qolda_berilgan(link):
+    vid = video_idsi(link)
+    if not vid:
+        raise ValueError("video ID topilmadi")
+    try:
+        info = json.loads(olish(OEMBED.format(vid)))
+    except Exception:
+        info = {}
+    return {"id": vid, "kanal": info.get("author_name", "-"), "sarlavha": info.get("title", "-"), "joylangan": "-"}
+
+
+def bajarilganlar():
+    if not VIDEOLAR.exists():
+        return set()
+    with VIDEOLAR.open(encoding="utf-8-sig", newline="") as f:
+        return {r["video_id"] for r in csv.DictReader(f, delimiter=";") if r["holat"] == "ok"}
+
+
+def yoz(fayl, sarlavhalar, qatorlar):
+    yangi = not fayl.exists()
+    with fayl.open("a", encoding="utf-8-sig" if yangi else "utf-8", newline="") as f:
+        w = csv.writer(f, delimiter=";")
+        if yangi:
+            w.writerow(sarlavhalar)
+        w.writerows(qatorlar)
+
+
+def tahlil(client, model, shablon, vid):
+    javob = client.models.generate_content(
+        model=model,
+        contents=types.Content(parts=[
+            types.Part(file_data=types.FileData(file_uri=f"https://www.youtube.com/watch?v={vid}")),
+            types.Part(text=shablon),
+        ]),
+        config=types.GenerateContentConfig(response_mime_type="application/json", response_schema=Video),
+    )
+    if javob.parsed is None:
+        raise ValueError("bo'sh javob: " + (javob.text or "")[:150])
+    return javob.parsed
+
+
+def limit_xatosi(x):
+    return "429" in str(x) or "RESOURCE_EXHAUSTED" in str(x)
+
+
+def main():
+    kunlar = int(os.getenv("KUNLAR") or 7)
+    maks = int(os.getenv("MAKS") or 15)
+    model = os.getenv("MODEL") or "gemini-3.8-flash"
+    linklar = (os.getenv("LINKLAR") or "").split()
+
+    DATA.mkdir(exist_ok=True)
+    shablon = Path("shablon.txt").read_text(encoding="utf-8")
+    sozlar = [s.strip().lower() for s in Path("kalit_sozlar.txt").read_text(encoding="utf-8").splitlines()
+              if s.strip() and not s.startswith("#")]
+    kesh = json.loads(KANAL_ID.read_text(encoding="utf-8")) if KANAL_ID.exists() else {}
+    chegara = datetime.now(timezone.utc) - timedelta(days=kunlar)
+
+    navbat = []
+    for link in linklar:
+        try:
+            navbat.append(qolda_berilgan(link))
+        except Exception as x:
+            print("Link xatosi:", link, x)
+    for qator in Path("kanallar.txt").read_text(encoding="utf-8").splitlines():
+        manzil = qator.split("#")[0].strip()
+        if not manzil:
+            continue
+        try:
+            for v in kanal_videolari(kanal_idsi(manzil, kesh), chegara):
+                if any(s in v["sarlavha"].lower() for s in sozlar):
+                    navbat.append(v)
+        except Exception as x:
+            print("Kanal xatosi:", manzil, x)
+    KANAL_ID.write_text(json.dumps(kesh, ensure_ascii=False, indent=1), encoding="utf-8")
+
+    bor, tanlangan = bajarilganlar(), []
+    for v in navbat:
+        if v["id"] not in bor:
+            bor.add(v["id"])
+            tanlangan.append(v)
+    tanlangan = tanlangan[:maks]
+    print(f"Ishlanadigan videolar: {len(tanlangan)}")
+
+    client = genai.Client()
+    for i, v in enumerate(tanlangan, 1):
+        print(f"[{i}/{len(tanlangan)}] {v['kanal']} | {v['sarlavha']}")
+        meta = [v["id"], v["kanal"], v["sarlavha"], v["joylangan"]]
+        natija, holat = None, "ok"
+        for urinish in range(2):
+            try:
+                natija = tahlil(client, model, shablon, v["id"])
+                break
+            except Exception as x:
+                holat = "xato: " + str(x)[:200].replace("\n", " ")
+                if limit_xatosi(x) and urinish == 0:
+                    print("  Limit, 65 soniya kutamiz...")
+                    time.sleep(65)
+                else:
+                    break
+        if natija:
+            holat = "ok"
+            yoz(MASHINALAR, META + ["olingan_sana", "bozor"] + MAYDONLAR,
+                [meta + [natija.olingan_sana, natija.bozor] + [getattr(m, k) for k in MAYDONLAR] for m in natija.mashinalar])
+            yoz(KUZATUVLAR, META + ["kuzatuv"], [meta + [k] for k in natija.kuzatuvlar])
+        print("  ", holat, f"({len(natija.mashinalar)} ta mashina)" if natija else "")
+        yoz(VIDEOLAR, META + ["holat", "mashina_soni", "ishlangan"],
+            [meta + [holat, len(natija.mashinalar) if natija else 0, datetime.now(timezone.utc).isoformat(timespec="seconds")]])
+        if not natija and limit_xatosi(holat):
+            print("Kunlik limit tugadi. Qolganlari keyingi ishga tushirishda ishlanadi.")
+            break
+        time.sleep(20)
+
+
+if __name__ == "__main__":
+    main()

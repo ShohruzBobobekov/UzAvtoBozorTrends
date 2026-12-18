@@ -1,0 +1,29 @@
+# Har qatorga bitta kanal. Kanal linki (https://www.youtube.com/@...), kanal ID (UC...)
+# yoki shu kanalning istalgan video linki bo'lishi mumkin.
+# "#" belgisidan keyingi yozuv izoh, dastur uni o'qimaydi.
+
+# Sergeli (Toshkent)
+https://www.youtube.com/@ilxomtoga                      # Ilhom Tog'a
+https://www.youtube.com/watch?v=mjJx4YOlugE              # Auto Tashkent
+# Hamyonbop - linkini qo'ying
+# Avto O'zbegim - linkini qo'ying
+# Sherzod Avto - linkini qo'ying
+
+# Samarqand
+https://www.youtube.com/watch?v=YP1t7p2vlH8              # A1 samarqand
+https://www.youtube.com/watch?v=nfE9DH1rzD0              # Qobil Narzullayev
+# SherzodBEK UZ - linkini qo'ying
+# Amirbek Uz - linkini qo'ying
+
+# Farg'ona vodiysi
+https://www.youtube.com/watch?v=fajDgeeEVrw              # Furqatbek Uz
+https://www.youtube.com/watch?v=3X7LxayBkLA              # Omadli Xarid
+# MUSTANG UZ - linkini qo'ying
+# Avto bozor - linkini qo'ying
+# Vodiy Bozor - linkini qo'ying
+# QODIROV TV - linkini qo'ying
+# AFSONA TV - linkini qo'ying
+
+# Boshqa viloyatlar
+https://www.youtube.com/watch?v=61DyAWVuVlE              # Test Drive Uz (Xorazm)
+# Maruf Abzor (Qashqadaryo) - linkini qo'ying

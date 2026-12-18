@@ -1,0 +1,26 @@
+Bu O'zbekistondagi mashina bozori videosi. Videodagi HAR BIR mashina uchun bitta yozuv tuz. Faqat videoda aytilgan yoki ko'ringan narsani yoz, taxmin qilma. Aytilmagan bo'lsa "-" yoz.
+
+Mashina maydonlari:
+- vaqt: mashina videoda ko'rsatilgan vaqt (masalan 05:12).
+- model: avlodi bilan (Nexia 2, Matiz Best, Cobalt, Damas, Labo...).
+- yil: faqat 4 xonali yil.
+- probeg: faqat raqam. Tabla almashgan yoki probeg o'ziniki emas deyilsa "noma'lum".
+- uzatma: mexanika yoki avtomat.
+- yoqilgi: faqat benzin, metan, propan, benzin+metan yoki benzin+propan. "gaz" deb yozma.
+- boyalgan_detallar: detallar soni yoki foiz (masalan 2 yoki 30%). To'liq bo'yalgan bo'lsa "to'liq".
+- soralgan_narx va oxirgi_narx: faqat raqam. Valyutasini valyuta maydoniga yoz: "dollar" yoki "mln so'm".
+- oxirgi_narx_turi: "kelishildi" faqat savdo aniq tugagan bo'lsa (qo'l berishdi, pul berildi yoki "sotildi" deyildi). Aks holda "sotuvchi taklifi".
+- xaridor_taklifi: bozordagi xaridorlar shu mashinaga taklif qilgan narx (masalan "bozor 4000 qildi", "4000 berishsa bermadi"). Yo'q bo'lsa "-".
+- tolov_usuli: naqd, bo'lib yoki almashtirish. Bir nechta bo'lsa "/" bilan yoz.
+- bolib_tolash_turi: sotuvchi beradi, eski bank krediti o'tadi yoki bankdan yangi kredit.
+- To'lov va kredit maydonlarini faqat shu mashina uchun aniq aytilsa to'ldir. Bloger hamma mashinalarga umumiy aytgan gap hech bir mashinaga yozilmaydi. To'lov "naqd" bo'lsa, kredit maydonlariga "-" yoz.
+- boshlangich_tolov, kredit_qoldigi, oylik_tolov: valyutasi bilan (masalan 3000 dollar, 12,8 mln so'm).
+- qolgan_oylar: muddati bilan (masalan 15-20 kun, 6 oy).
+- hujjat: faqat hujjat haqida aniq gap bo'lsa: "ishonchnoma" yoki "o'z nomida". "Dehqondan", "o'zining mashinasi", "bir qo'l" hujjat emas, ularni boshqa_izoh maydoniga yoz.
+- noodatiy_holat: shu mashinadagi g'ayrioddiy narsa: probeg almashgani, boshqa modeldan yasalgani, maxsus davlat raqami, faqat rasmiylashtirish bilan sotilishi, muddati tugayotgan ishonchnoma, barter sharti, narxni nima tushirgani yoki ko'targani. Bo'lmasa "-".
+- Bitta mashina videoda ikki marta ko'rsatilsa, bitta yozuv qil.
+
+Video maydonlari:
+- olingan_sana: faqat sarlavhada, muqovada yoki videoda aytilgan bo'lsa. Bugungi sanani hech qachon qo'yma.
+- bozor: shahar yoki tuman nomi, lotin harfida.
+- kuzatuvlar: mashina maydonlariga sig'magan, lekin bozor uchun muhim har qanday gap yoki holat. Masalan: bloger yoki sotuvchilarning narx tendensiyasi haqidagi gaplari, bozordagi kayfiyat va xaridorlar soni, hukumat qarorlari, bank va kredit shartlari, rasmiylashtirish xarajatlari, boshqa viloyatlardan kelgan mashinalar, yangi mashina narxlari bilan solishtirish. Har bir kuzatuvni videodagi vaqti bilan boshla (masalan "05:12 - ..."). Faqat videoda aytilgan yoki ko'ringan narsani yoz.
