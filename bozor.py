@@ -151,6 +151,14 @@ def limit_xatosi(x):
     return "429" in str(x) or "RESOURCE_EXHAUSTED" in str(x)
 
 
+def vaqtinchalik_xato(x):
+    return limit_xatosi(x) or any(k in str(x) for k in ("500", "503", "UNAVAILABLE", "INTERNAL"))
+
+
+def tozala(qiymat):
+    return "-" if (qiymat or "").strip() in ("", "_") else qiymat
+
+
 def main():
     kunlar = int(os.getenv("KUNLAR") or 7)
     maks = int(os.getenv("MAKS") or 15)
@@ -164,7 +172,7 @@ def main():
     kesh = json.loads(KANAL_ID.read_text(encoding="utf-8")) if KANAL_ID.exists() else {}
     chegara = datetime.now(timezone.utc) - timedelta(days=kunlar)
 
-    navbat = []
+    navbat, kanaldan = [], []
     for link in linklar:
         try:
             navbat.append(qolda_berilgan(link))
@@ -177,10 +185,11 @@ def main():
         try:
             for v in kanal_videolari(kanal_idsi(manzil, kesh), chegara):
                 if any(s in v["sarlavha"].lower() for s in sozlar):
-                    navbat.append(v)
+                    kanaldan.append(v)
         except Exception as x:
             print("Kanal xatosi:", manzil, x)
     KANAL_ID.write_text(json.dumps(kesh, ensure_ascii=False, indent=1), encoding="utf-8")
+    navbat += sorted(kanaldan, key=lambda v: v["joylangan"], reverse=True)
 
     bor, tanlangan = bajarilganlar(), []
     for v in navbat:
@@ -195,21 +204,20 @@ def main():
         print(f"[{i}/{len(tanlangan)}] {v['kanal']} | {v['sarlavha']}")
         meta = [v["id"], v["kanal"], v["sarlavha"], v["joylangan"]]
         natija, holat = None, "ok"
-        for urinish in range(2):
+        for kutish in (30, 60, 120, None):
             try:
                 natija = tahlil(client, model, shablon, v["id"])
                 break
             except Exception as x:
                 holat = "xato: " + str(x)[:200].replace("\n", " ")
-                if limit_xatosi(x) and urinish == 0:
-                    print("  Limit, 65 soniya kutamiz...")
-                    time.sleep(65)
-                else:
+                if not (vaqtinchalik_xato(x) and kutish):
                     break
+                print(f"  Vaqtinchalik xato, {kutish} soniya kutamiz...")
+                time.sleep(kutish)
         if natija:
             holat = "ok"
             yoz(MASHINALAR, META + ["olingan_sana", "bozor"] + MAYDONLAR,
-                [meta + [natija.olingan_sana, natija.bozor] + [getattr(m, k) for k in MAYDONLAR] for m in natija.mashinalar])
+                [meta + [tozala(natija.olingan_sana), tozala(natija.bozor)] + [tozala(getattr(m, k)) for k in MAYDONLAR] for m in natija.mashinalar])
             yoz(KUZATUVLAR, META + ["kuzatuv"], [meta + [k] for k in natija.kuzatuvlar])
         print("  ", holat, f"({len(natija.mashinalar)} ta mashina)" if natija else "")
         yoz(VIDEOLAR, META + ["holat", "mashina_soni", "ishlangan"],
