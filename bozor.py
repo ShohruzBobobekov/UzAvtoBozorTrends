@@ -105,14 +105,16 @@ def kanal_idsi(manzil, kesh):
 def kanal_videolari(kid, chegara):
     root = ET.fromstring(olish(f"https://www.youtube.com/feeds/videos.xml?channel_id={kid}"))
     kanal = root.findtext("a:title", "-", NS)
+    videolar = []
     for e in root.findall("a:entry", NS):
         sana = datetime.fromisoformat(e.findtext("a:published", "", NS))
         link = e.find("a:link", NS)
         if link is not None and "/shorts/" in link.get("href", ""):
             continue
         if sana >= chegara:
-            yield {"id": e.findtext("yt:videoId", "", NS), "kanal": kanal,
-                   "sarlavha": e.findtext("a:title", "-", NS), "joylangan": sana.date().isoformat()}
+            videolar.append({"id": e.findtext("yt:videoId", "", NS), "kanal": kanal,
+                             "sarlavha": e.findtext("a:title", "-", NS), "joylangan": sana.date().isoformat()})
+    return kanal, videolar
 
 
 def qolda_berilgan(link):
@@ -199,11 +201,15 @@ def main():
         if not manzil:
             continue
         try:
-            for v in kanal_videolari(kanal_idsi(manzil, kesh), chegara):
+            kanal, videolar = kanal_videolari(kanal_idsi(manzil, kesh), chegara)
+            mos = 0
+            for v in videolar:
                 sarlavha = v["sarlavha"].lower()
                 if any(s in sarlavha for s in sozlar) and not any(s in sarlavha for s in istisno):
                     v["bozor_videosi"] = any(s in sarlavha for s in bozor_sozlari)
                     kanaldan.append(v)
+                    mos += 1
+            print(f"Kanal: {kanal} | {manzil} | yangi video {len(videolar)}, mos {mos}")
         except Exception as x:
             print("Kanal xatosi:", manzil, x)
     KANAL_ID.write_text(json.dumps(kesh, ensure_ascii=False, indent=1), encoding="utf-8")
