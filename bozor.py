@@ -66,8 +66,14 @@ MAYDONLAR = list(Mashina.model_fields)
 
 def olish(url):
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept-Language": "en"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return r.read().decode("utf-8", "replace")
+    for urinish in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return r.read().decode("utf-8", "replace")
+        except Exception:
+            if urinish == 2:
+                raise
+            time.sleep(10)
 
 
 def video_idsi(link):
@@ -178,6 +184,7 @@ def main():
     shablon = Path("shablon.txt").read_text(encoding="utf-8")
     bozor_sozlari = sozlar_royxati("bozor_sozlar.txt")
     sozlar = sozlar_royxati("kalit_sozlar.txt") + bozor_sozlari
+    istisno = sozlar_royxati("istisno_sozlar.txt")
     kesh = json.loads(KANAL_ID.read_text(encoding="utf-8")) if KANAL_ID.exists() else {}
     chegara = datetime.now(timezone.utc) - timedelta(days=kunlar)
 
@@ -194,7 +201,7 @@ def main():
         try:
             for v in kanal_videolari(kanal_idsi(manzil, kesh), chegara):
                 sarlavha = v["sarlavha"].lower()
-                if any(s in sarlavha for s in sozlar):
+                if any(s in sarlavha for s in sozlar) and not any(s in sarlavha for s in istisno):
                     v["bozor_videosi"] = any(s in sarlavha for s in bozor_sozlari)
                     kanaldan.append(v)
         except Exception as x:
@@ -217,7 +224,7 @@ def main():
     tanlangan = tanlangan[:maks]
     print(f"Ishlanadigan videolar: {len(tanlangan)}")
 
-    client = genai.Client()
+    client = genai.Client(http_options=types.HttpOptions(timeout=600_000))
     for i, v in enumerate(tanlangan, 1):
         print(f"[{i}/{len(tanlangan)}] {v['kanal']} | {v['sarlavha']}")
         meta = [v["id"], v["kanal"], v["sarlavha"], v["joylangan"]]
