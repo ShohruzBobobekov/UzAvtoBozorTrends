@@ -167,6 +167,10 @@ def limit_xatosi(x):
     return "429" in str(x) or "RESOURCE_EXHAUSTED" in str(x)
 
 
+def kvota_turi(x):
+    return ", ".join(sorted(set(re.findall(r"quotaId['\"]?\s*:\s*['\"]([^'\"]+)", str(x))))) or "noma'lum"
+
+
 def vaqtinchalik_xato(x):
     return limit_xatosi(x) or any(k in str(x) for k in ("500", "503", "UNAVAILABLE", "INTERNAL"))
 
@@ -231,11 +235,17 @@ def main():
     print(f"Ishlanadigan videolar: {len(tanlangan)}")
 
     client = genai.Client(http_options=types.HttpOptions(timeout=600_000))
+    tugagan, ketma_ket_limit = set(), 0
     for i, v in enumerate(tanlangan, 1):
+        if all(m in tugagan for m in modellar):
+            print("Barcha modellarning kunlik limiti tugadi. Qolganlari keyingi ishga tushirishda ishlanadi.")
+            break
         print(f"[{i}/{len(tanlangan)}] {v['kanal']} | {v['sarlavha']}")
         meta = [v["id"], v["kanal"], v["sarlavha"], v["joylangan"]]
         natija, holat = None, ""
         for model in modellar:
+            if model in tugagan:
+                continue
             for kutish in (30, 60, None):
                 try:
                     natija = tahlil(client, model, shablon, v["id"])
@@ -243,6 +253,13 @@ def main():
                     break
                 except Exception as x:
                     holat = f"xato ({model}): " + str(x)[:200].replace("\n", " ")
+                    if limit_xatosi(x):
+                        kvota = kvota_turi(x)
+                        holat += f" [kvota: {kvota}]"
+                        print(f"  {model} limit: {kvota}")
+                        if "PerDay" in kvota:
+                            tugagan.add(model)
+                            break
                     if not (vaqtinchalik_xato(x) and kutish):
                         break
                     print(f"  {model} band, {kutish} soniya kutamiz...")
@@ -256,8 +273,9 @@ def main():
         print("  ", holat, f"({len(natija.mashinalar)} ta mashina)" if natija else "")
         yoz(VIDEOLAR, META + ["holat", "mashina_soni", "ishlangan"],
             [meta + [holat, len(natija.mashinalar) if natija else 0, datetime.now(timezone.utc).isoformat(timespec="seconds")]])
-        if not natija and limit_xatosi(holat):
-            print("Kunlik limit tugadi. Qolganlari keyingi ishga tushirishda ishlanadi.")
+        ketma_ket_limit = ketma_ket_limit + 1 if not natija and limit_xatosi(holat) else 0
+        if ketma_ket_limit >= 2:
+            print("Ketma-ket 2 ta videoda limit xatosi. Qolganlari keyingi ishga tushirishda ishlanadi.")
             break
         time.sleep(20)
 
