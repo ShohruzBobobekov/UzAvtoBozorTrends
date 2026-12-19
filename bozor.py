@@ -187,7 +187,7 @@ def main():
     kunlar = int(os.getenv("KUNLAR") or 7)
     maks = int(os.getenv("MAKS") or 15)
     diler_maks = int(os.getenv("DILER") or 3)
-    modellar = [m.strip() for m in (os.getenv("MODEL") or "gemini-4-hydrogen,gemini-3.8-flash").split(",") if m.strip()]
+    modellar = [m.strip() for m in (os.getenv("MODEL") or "gemini-4-hydrogen,gemini-3.8-flash,gemini-3.6-flash,gemini-3.5-flash-lite").split(",") if m.strip()]
     linklar = (os.getenv("LINKLAR") or "").split()
 
     DATA.mkdir(exist_ok=True)
@@ -242,7 +242,7 @@ def main():
     tugagan, ketma_ket_limit = set(), 0
     for i, v in enumerate(tanlangan, 1):
         if all(m in tugagan for m in modellar):
-            print("Barcha modellarning kunlik limiti tugadi. Qolganlari keyingi ishga tushirishda ishlanadi.")
+            print("Barcha modellarning kunlik limiti tugadi (yoki model topilmadi). Qolganlari keyingi ishga tushirishda ishlanadi.")
             break
         print(f"[{i}/{len(tanlangan)}] {v['kanal']} | {v['sarlavha']}")
         meta = [v["id"], v["kanal"], v["sarlavha"], v["joylangan"]]
@@ -250,7 +250,7 @@ def main():
         for model in modellar:
             if model in tugagan:
                 continue
-            for kutish in (30, 60, None):
+            for kutish in (60, None):
                 try:
                     natija = tahlil(client, model, shablon, v["id"])
                     holat = f"ok ({model})"
@@ -264,6 +264,10 @@ def main():
                         if "PerDay" in kvota:
                             tugagan.add(model)
                             break
+                    if "404" in str(x) or "NOT_FOUND" in str(x):
+                        print(f"  {model} topilmadi, bu ishda boshqa ishlatilmaydi")
+                        tugagan.add(model)
+                        break
                     if not (vaqtinchalik_xato(x) and kutish):
                         break
                     print(f"  {model} band, {kutish} soniya kutamiz...")
