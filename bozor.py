@@ -175,8 +175,12 @@ def vaqtinchalik_xato(x):
     return limit_xatosi(x) or any(k in str(x) for k in ("500", "503", "UNAVAILABLE", "INTERNAL"))
 
 
-def tozala(qiymat):
-    return "-" if (qiymat or "").strip() in ("", "_") else qiymat
+NOL_MUMKIN = {"probeg", "boyalgan_detallar", "avariya"}
+
+
+def tozala(qiymat, maydon=""):
+    q = (qiymat or "").strip()
+    return "-" if q in ("", "_") or (q == "0" and maydon not in NOL_MUMKIN) else qiymat
 
 
 def main():
@@ -268,7 +272,7 @@ def main():
                 break
         if natija:
             yoz(MASHINALAR, META + ["olingan_sana", "bozor"] + MAYDONLAR,
-                [meta + [tozala(natija.olingan_sana), tozala(natija.bozor)] + [tozala(getattr(m, k)) for k in MAYDONLAR] for m in natija.mashinalar])
+                [meta + [tozala(natija.olingan_sana, "olingan_sana"), tozala(natija.bozor, "bozor")] + [tozala(getattr(m, k), k) for k in MAYDONLAR] for m in natija.mashinalar])
             yoz(KUZATUVLAR, META + ["kuzatuv"], [meta + [k] for k in natija.kuzatuvlar])
         print("  ", holat, f"({len(natija.mashinalar)} ta mashina)" if natija else "")
         yoz(VIDEOLAR, META + ["holat", "mashina_soni", "ishlangan"],
