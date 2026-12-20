@@ -187,7 +187,7 @@ def main():
     kunlar = int(os.getenv("KUNLAR") or 7)
     maks = int(os.getenv("MAKS") or 15)
     diler_maks = int(os.getenv("DILER") or 3)
-    modellar = [m.strip() for m in (os.getenv("MODEL") or "gemini-4-hydrogen,gemini-3.8-flash,gemini-3.6-flash,gemini-3.5-flash-lite").split(",") if m.strip()]
+    modellar = [m.strip() for m in (os.getenv("MODEL") or "gemini-4-hydrogen,gemini-3.8-flash,gemini-3.6-flash").split(",") if m.strip()]
     linklar = (os.getenv("LINKLAR") or "").split()
 
     DATA.mkdir(exist_ok=True)
