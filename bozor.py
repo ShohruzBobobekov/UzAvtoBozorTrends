@@ -261,11 +261,12 @@ def main():
     tanlangan = tanlangan[:maks]
     print(f"Ishlanadigan videolar: {len(tanlangan)}")
 
-    client = genai.Client(http_options=types.HttpOptions(timeout=600_000))
+    client = genai.Client(http_options=types.HttpOptions(timeout=300_000))
     tugagan, ketma_ket_limit = set(), 0
+    band_soni = {m: 0 for m in modellar}
     for i, v in enumerate(tanlangan, 1):
         if all(m in tugagan for m in modellar):
-            print("Barcha modellarning kunlik limiti tugadi (yoki model topilmadi). Qolganlari keyingi ishga tushirishda ishlanadi.")
+            print("Barcha modellar limitga yetdi yoki juda band. Qolganlari keyingi ishga tushirishda ishlanadi.")
             break
         print(f"[{i}/{len(tanlangan)}] {v['kanal']} | {v['sarlavha']}")
         meta = [v["id"], v["kanal"], v["sarlavha"], v["joylangan"]]
@@ -296,7 +297,13 @@ def main():
                     print(f"  {model} band, {kutish} soniya kutamiz...")
                     time.sleep(kutish)
             if natija:
+                band_soni[model] = 0
                 break
+            if model not in tugagan and vaqtinchalik_xato(holat) and not limit_xatosi(holat):
+                band_soni[model] += 1
+                if band_soni[model] >= 3:
+                    tugagan.add(model)
+                    print(f"  {model} 3 ta videoda ketma-ket band. Limitni saqlash uchun bu ishda boshqa ishlatilmaydi")
         if natija:
             yoz(MASHINALAR, META + ["olingan_sana", "bozor"] + MAYDONLAR,
                 [meta + [tozala(natija.olingan_sana, "olingan_sana"), tozala(natija.bozor, "bozor")] + [tozala(getattr(m, k), k) for k in MAYDONLAR] for m in natija.mashinalar])
