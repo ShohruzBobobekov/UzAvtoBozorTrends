@@ -178,7 +178,9 @@ def tahlil(client, model, shablon, vid):
     )
     if javob.parsed is None:
         raise ValueError("bo'sh javob: " + (javob.text or "")[:150])
-    return javob.parsed
+    u = javob.usage_metadata
+    tokenlar = f"kirish {u.prompt_token_count}, chiqish {(u.candidates_token_count or 0) + (u.thoughts_token_count or 0)}" if u else "-"
+    return javob.parsed, tokenlar
 
 
 def limit_xatosi(x):
@@ -276,8 +278,8 @@ def main():
                 continue
             for kutish in (60, None):
                 try:
-                    natija = tahlil(client, model, shablon, v["id"])
-                    holat = f"ok ({model})"
+                    natija, tokenlar = tahlil(client, model, shablon, v["id"])
+                    holat = f"ok ({model}) [{tokenlar}]"
                     break
                 except Exception as x:
                     holat = f"xato ({model}): " + str(x)[:200].replace("\n", " ")
