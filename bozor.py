@@ -117,6 +117,24 @@ def kanal_videolari(kid, chegara):
     return kanal, videolar
 
 
+def kanal_videolari_ytdlp(kid, chegara):
+    from yt_dlp import YoutubeDL
+    sozlama = {"extract_flat": True, "playlistend": 20, "quiet": True, "no_warnings": True,
+               "extractor_args": {"youtubetab": {"approximate_date": [""]}}}
+    with YoutubeDL(sozlama) as y:
+        info = y.extract_info(f"https://www.youtube.com/channel/{kid}/videos", download=False)
+    kanal = info.get("channel") or info.get("uploader") or "-"
+    videolar = []
+    for e in info.get("entries") or []:
+        if not e.get("timestamp"):
+            continue
+        sana = datetime.fromtimestamp(e["timestamp"], timezone.utc)
+        if sana >= chegara:
+            videolar.append({"id": e["id"], "kanal": kanal, "sarlavha": e.get("title") or "-",
+                             "joylangan": sana.date().isoformat()})
+    return kanal, videolar
+
+
 def qolda_berilgan(link):
     vid = video_idsi(link)
     if not vid:
@@ -209,7 +227,12 @@ def main():
         if not manzil:
             continue
         try:
-            kanal, videolar = kanal_videolari(kanal_idsi(manzil, kesh), chegara)
+            kid, yol = kanal_idsi(manzil, kesh), "RSS"
+            try:
+                kanal, videolar = kanal_videolari(kid, chegara)
+            except Exception as x:
+                print(f"  RSS ishlamadi ({x}), yt-dlp bilan olinadi: {manzil}")
+                kanal, videolar, yol = *kanal_videolari_ytdlp(kid, chegara), "yt-dlp"
             mos = 0
             for v in videolar:
                 sarlavha = v["sarlavha"].lower()
@@ -217,7 +240,7 @@ def main():
                     v["bozor_videosi"] = any(s in sarlavha for s in bozor_sozlari)
                     kanaldan.append(v)
                     mos += 1
-            print(f"Kanal: {kanal} | {manzil} | yangi video {len(videolar)}, mos {mos}")
+            print(f"Kanal: {kanal} | {manzil} | {yol} | yangi video {len(videolar)}, mos {mos}")
         except Exception as x:
             print("Kanal xatosi:", manzil, x)
     KANAL_ID.write_text(json.dumps(kesh, ensure_ascii=False, indent=1), encoding="utf-8")
