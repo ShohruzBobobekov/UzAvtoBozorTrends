@@ -198,9 +198,27 @@ def vaqtinchalik_xato(x):
 NOL_MUMKIN = {"probeg", "boyalgan_detallar", "avariya"}
 
 
+BOSH_SOZLAR = {"", "_", "-float", "none", "null", "n/a", "aytilmagan"}
+NARXLAR = ("soralgan_narx", "oxirgi_narx", "xaridor_taklifi")
+
+
 def tozala(qiymat, maydon=""):
     q = (qiymat or "").strip()
-    return "-" if q in ("", "_") or (q == "0" and maydon not in NOL_MUMKIN) else qiymat
+    kichik = q.lower()
+    if kichik in BOSH_SOZLAR or (q == "0" and maydon not in NOL_MUMKIN):
+        return "-"
+    if kichik in ("noma'lum", "nomalum") and maydon != "probeg":
+        return "-"
+    if kichik in ("yo'q", "yoq") and maydon != "avariya":
+        return "0" if maydon == "boyalgan_detallar" else "-"
+    return qiymat
+
+
+def narx_tozala(qiymat, valyuta):
+    q = (qiymat or "").replace(" ", "")
+    if "mln" in (valyuta or "").lower() and q.isdigit() and len(q) >= 7:
+        return f"{int(q) / 1e6:g}"
+    return qiymat
 
 
 def main():
@@ -308,7 +326,7 @@ def main():
                     print(f"  {model} 3 ta videoda ketma-ket band. Limitni saqlash uchun bu ishda boshqa ishlatilmaydi")
         if natija:
             yoz(MASHINALAR, META + ["olingan_sana", "bozor"] + MAYDONLAR,
-                [meta + [tozala(natija.olingan_sana, "olingan_sana"), tozala(natija.bozor, "bozor")] + [tozala(getattr(m, k), k) for k in MAYDONLAR] for m in natija.mashinalar])
+                [meta + [tozala(natija.olingan_sana, "olingan_sana"), tozala(natija.bozor, "bozor")] + [narx_tozala(tozala(getattr(m, k), k), m.valyuta) if k in NARXLAR else tozala(getattr(m, k), k) for k in MAYDONLAR] for m in natija.mashinalar])
             yoz(KUZATUVLAR, META + ["kuzatuv"], [meta + [k] for k in natija.kuzatuvlar])
         print("  ", holat, f"({len(natija.mashinalar)} ta mashina)" if natija else "")
         yoz(VIDEOLAR, META + ["holat", "mashina_soni", "ishlangan"],
