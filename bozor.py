@@ -7,6 +7,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from google import genai
 from google.genai import types
@@ -17,6 +18,8 @@ MASHINALAR = DATA / "mashinalar.csv"
 KUZATUVLAR = DATA / "kuzatuvlar.csv"
 VIDEOLAR = DATA / "videolar.csv"
 KANAL_ID = DATA / "kanal_id.json"
+SOROVLAR = DATA / "sorovlar.csv"
+KUNLIK_LIMIT = 20
 NS = {"a": "http://www.w3.org/2005/Atom", "yt": "http://www.youtube.com/xml/schemas/2015"}
 OEMBED = "https://www.youtube.com/oembed?format=json&url=https://www.youtube.com/watch?v={}"
 META = ["video_id", "kanal", "sarlavha", "joylangan"]
@@ -167,6 +170,36 @@ def yoz(fayl, sarlavhalar, qatorlar):
         w.writerows(qatorlar)
 
 
+def sorov_yoz(model, natija):
+    yoz(SOROVLAR, ["vaqt", "model", "natija"], [[datetime.now(timezone.utc).isoformat(timespec="seconds"), model, natija]])
+
+
+def limit_hisoboti():
+    # kunlik limit Tinch okeani vaqti bilan yarim tunda yangilanadi
+    kun_boshi = datetime.now(ZoneInfo("America/Los_Angeles")).replace(hour=0, minute=0, second=0, microsecond=0)
+    hisob = {}
+    if SOROVLAR.exists():
+        with SOROVLAR.open(encoding="utf-8-sig", newline="") as f:
+            for r in csv.DictReader(f, delimiter=";"):
+                if datetime.fromisoformat(r["vaqt"]) >= kun_boshi:
+                    h = hisob.setdefault(r["model"], {"jami": 0, "ok": 0, "band": 0, "limit": 0})
+                    h["jami"] += r["natija"] != "limit"
+                    h[r["natija"]] = h.get(r["natija"], 0) + 1
+                    h["tugagan"] = r["natija"] == "limit"
+    toshkent = ZoneInfo("Asia/Tashkent")
+    qatorlar = [f"### Gemini limiti ({kun_boshi.astimezone(toshkent):%d.%m %H:%M} dan beri)", "",
+                "| Model | Ishlatildi | Qoldi | Video o'tdi | Band | Holat |", "|---|---|---|---|---|---|"]
+    for model, h in hisob.items():
+        qatorlar.append(f"| {model} | {h['jami']} | ~{0 if h['tugagan'] else max(KUNLIK_LIMIT - h['jami'], 0)} | {h['ok']} | {h['band']} | {'limit tugagan' if h['tugagan'] else 'ochiq'} |")
+    if not hisob:
+        qatorlar.append("| - | 0 | - | 0 | 0 | bugun so'rov yuborilmagan |")
+    qatorlar += ["", f"Keyingi yangilanish: {(kun_boshi + timedelta(days=1)).astimezone(toshkent):%d.%m %H:%M} (Toshkent)"]
+    print("\n".join(qatorlar))
+    if os.getenv("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+            f.write("\n".join(qatorlar) + "\n")
+
+
 def tahlil(client, model, shablon, vid):
     javob = client.models.generate_content(
         model=model,
@@ -297,10 +330,12 @@ def main():
             for kutish in (60, None):
                 try:
                     natija, tokenlar = tahlil(client, model, shablon, v["id"])
+                    sorov_yoz(model, "ok")
                     holat = f"ok ({model}) [{tokenlar}]"
                     break
                 except Exception as x:
                     holat = f"xato ({model}): " + str(x)[:200].replace("\n", " ")
+                    sorov_yoz(model, "limit" if limit_xatosi(x) else "band" if vaqtinchalik_xato(x) else "xato")
                     if limit_xatosi(x):
                         kvota = kvota_turi(x)
                         holat += f" [kvota: {kvota}]"
@@ -339,4 +374,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    finally:
+        limit_hisoboti()
