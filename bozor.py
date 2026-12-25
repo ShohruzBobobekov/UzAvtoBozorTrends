@@ -212,7 +212,7 @@ def tahlil(client, model, shablon, vid):
     if javob.parsed is None:
         raise ValueError("bo'sh javob: " + (javob.text or "")[:150])
     u = javob.usage_metadata
-    tokenlar = f"kirish {u.prompt_token_count}, chiqish {(u.candidates_token_count or 0) + (u.thoughts_token_count or 0)}" if u else "-"
+    tokenlar = f"kirish {(u.prompt_token_count or 0) + (getattr(u, 'tool_use_prompt_token_count', None) or 0)}, chiqish {(u.candidates_token_count or 0) + (u.thoughts_token_count or 0)}" if u else "-"
     return javob.parsed, tokenlar
 
 
@@ -233,6 +233,12 @@ NOL_MUMKIN = {"probeg", "boyalgan_detallar", "avariya"}
 
 BOSH_SOZLAR = {"", "_", "-float", "none", "null", "n/a", "aytilmagan"}
 NARXLAR = ("soralgan_narx", "oxirgi_narx", "xaridor_taklifi")
+TELEFON = re.compile(r"(?<!\d)(?:\+?998[\s-]?)?\(?\d{2}\)?[\s-]\d{3}[\s-]?\d{2}[\s-]?\d{2}(?!\d)")
+
+
+def telefonsiz(matn):
+    # repo ochiq, sotuvchilarning raqamlari saqlanmaydi
+    return TELEFON.sub("[tel]", matn or "")
 
 
 def tozala(qiymat, maydon=""):
@@ -244,7 +250,7 @@ def tozala(qiymat, maydon=""):
         return "-"
     if kichik in ("yo'q", "yoq") and maydon != "avariya":
         return "0" if maydon == "boyalgan_detallar" else "-"
-    return qiymat
+    return telefonsiz(qiymat)
 
 
 def narx_tozala(qiymat, valyuta):
@@ -362,7 +368,7 @@ def main():
         if natija:
             yoz(MASHINALAR, META + ["olingan_sana", "bozor"] + MAYDONLAR,
                 [meta + [tozala(natija.olingan_sana, "olingan_sana"), tozala(natija.bozor, "bozor")] + [narx_tozala(tozala(getattr(m, k), k), m.valyuta) if k in NARXLAR else tozala(getattr(m, k), k) for k in MAYDONLAR] for m in natija.mashinalar])
-            yoz(KUZATUVLAR, META + ["kuzatuv"], [meta + [k] for k in natija.kuzatuvlar])
+            yoz(KUZATUVLAR, META + ["kuzatuv"], [meta + [telefonsiz(k)] for k in natija.kuzatuvlar])
         print("  ", holat, f"({len(natija.mashinalar)} ta mashina)" if natija else "")
         yoz(VIDEOLAR, META + ["holat", "mashina_soni", "ishlangan"],
             [meta + [holat, len(natija.mashinalar) if natija else 0, datetime.now(timezone.utc).isoformat(timespec="seconds")]])

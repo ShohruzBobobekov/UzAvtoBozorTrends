@@ -27,13 +27,13 @@ https://www.youtube.com/watch?v=xa1FRPdwIZo              # G'ANISHER UZ (Osiyo A
 # Boshqa viloyatlar
 https://www.youtube.com/watch?v=61DyAWVuVlE              # Test Drive Uz (Xorazm)
 
-# 24-dekabrda qo'shilgan. Nomlar yuborilgan tartib bo'yicha yozilgan, keyingi ish logi bilan tekshiriladi.
-https://www.youtube.com/watch?v=lrmW7x8LNWY              # Avto O'zbegim ?
-https://www.youtube.com/watch?v=fhLgaQxltKc              # Sherzod Avto ?
-https://www.youtube.com/watch?v=ZljxfIlehIk              # Amirbek Uz ?
-https://www.youtube.com/watch?v=OWtLUKYbbKw              # Avto bozor ?
-https://www.youtube.com/watch?v=NvKy0Lg7Rew              # Vodiy Bozor ?
-https://www.youtube.com/watch?v=CXL8ELbazVM              # QODIROV TV ?
-https://www.youtube.com/watch?v=Q4WXHRmC7qs              # AFSONA TV ?
-https://www.youtube.com/watch?v=XehZJfaWHtQ              # Maruf Abzor (Qashqadaryo) ?
-https://www.youtube.com/watch?v=_9rvzVgmr0w              # ARZONI VODIYDA ?
+# 24-dekabrda qo'shilgan (nomlar log bilan tasdiqlangan)
+https://www.youtube.com/watch?v=lrmW7x8LNWY              # Avto O'zbegim
+https://www.youtube.com/watch?v=fhLgaQxltKc              # Sherzod Avto
+https://www.youtube.com/watch?v=ZljxfIlehIk              # Amirbek Uz
+https://www.youtube.com/watch?v=OWtLUKYbbKw              # Avto bozor
+https://www.youtube.com/watch?v=NvKy0Lg7Rew              # Vodiy Bozor
+https://www.youtube.com/watch?v=CXL8ELbazVM              # QODIROV TV
+https://www.youtube.com/watch?v=Q4WXHRmC7qs              # AFSONA TV
+https://www.youtube.com/watch?v=XehZJfaWHtQ              # Maruf Abzor (Qashqadaryo)
+https://www.youtube.com/watch?v=_9rvzVgmr0w              # ARZONI VODIYDA
