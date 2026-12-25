@@ -318,11 +318,26 @@ def tozala(qiymat, maydon=""):
     return qiymat if maydon in NARXLAR else telefonsiz(qiymat)
 
 
-def narx_tozala(qiymat, valyuta):
-    q = (qiymat or "").replace(" ", "")
-    if "mln" in (valyuta or "").lower() and q.isdigit() and len(q) >= 7:
-        return f"{int(q) / 1e6:g}"
-    return qiymat
+PUL = NARXLAR + ("boshlangich_tolov", "kredit_qoldigi", "oylik_tolov")
+
+
+def narx_tozala(qiymat):
+    # to'liq so'mda yozilgan narx mln so'mga o'tkaziladi
+    q = re.sub(r"\s|so'm", "", qiymat or "")
+    return f"{int(q) / 1e6:g}" if q.isdigit() and len(q) >= 7 else qiymat
+
+
+def mashina_qatori(m):
+    q = {k: tozala(getattr(m, k), k) for k in MAYDONLAR}
+    q.update({k: narx_tozala(q[k]) for k in PUL})
+    if q["valyuta"].lower() in ("so'm", "som", "sum"):
+        q["valyuta"] = "mln so'm"
+    return list(q.values())
+
+
+def shubhali(mashinalar):
+    # blogerlar har bir egadan sabab va muddatni so'ramaydi; hammasi to'la bo'lsa, model to'qigan bo'lishi mumkin
+    return len(mashinalar) >= 5 and all(tozala(m.sotish_sababi, "sotish_sababi") != "-" and tozala(m.ishonchnoma_muddati, "ishonchnoma_muddati") != "-" for m in mashinalar)
 
 
 def main():
@@ -375,9 +390,15 @@ def main():
         print("Kanal qidiruvi ishlamadi:", x)
     # bir kunda joylanganlardan ko'p ko'rilgani oldin
     kanaldan.sort(key=lambda v: (v["joylangan"], KORISH.get(v["id"], (0, 0, 0, 0))[3]), reverse=True)
-    navbat += [v for v in kanaldan if v["bozor_videosi"]] + [v for v in kanaldan if not v["bozor_videosi"]]
-
     bor, tanlangan, sarlavhalar, diler_soni = bajarilganlar(), [], set(), 0
+    # avval har kanaldan 2 tadan, keyin yana 2 tadan: bitta kanal navbatni egallab olmasin
+    soni = {}
+    for v in kanaldan:
+        if v["id"] not in bor:
+            v["davra"] = soni.get(v["kanal"], 0) // 2
+            soni[v["kanal"]] = soni.get(v["kanal"], 0) + 1
+    kanaldan = sorted((v for v in kanaldan if "davra" in v), key=lambda v: v["davra"])
+    navbat += [v for v in kanaldan if v["bozor_videosi"]] + [v for v in kanaldan if not v["bozor_videosi"]]
     for v in navbat:
         kalit = (v["kanal"], v["sarlavha"])
         if v["id"] not in bor and kalit not in sarlavhalar:
@@ -449,8 +470,10 @@ def main():
                 else:
                     print("  ", holat)
         if natija:
+            if shubhali(natija.mashinalar):
+                holat += " [shubhali: qo'shimcha maydonlar]"
             yoz(MASHINALAR, META + ["olingan_sana", "bozor"] + MAYDONLAR,
-                [meta + [tozala(natija.olingan_sana, "olingan_sana"), tozala(natija.bozor, "bozor")] + [narx_tozala(tozala(getattr(m, k), k), m.valyuta) if k in NARXLAR else tozala(getattr(m, k), k) for k in MAYDONLAR] for m in natija.mashinalar])
+                [meta + [tozala(natija.olingan_sana, "olingan_sana"), tozala(natija.bozor, "bozor")] + mashina_qatori(m) for m in natija.mashinalar])
             yoz(KUZATUVLAR, META + ["kuzatuv"], [meta + [telefonsiz(k)] for k in natija.kuzatuvlar])
         print("  ", holat, f"({len(natija.mashinalar)} ta mashina)" if natija else "")
         yoz(VIDEOLAR, META + ["holat", "mashina_soni", "ishlangan"],
