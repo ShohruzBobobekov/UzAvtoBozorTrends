@@ -20,6 +20,8 @@ VIDEOLAR = DATA / "videolar.csv"
 KANAL_ID = DATA / "kanal_id.json"
 SOROVLAR = DATA / "sorovlar.csv"
 KUNLIK_LIMIT = 20
+DAM = 300  # band modelga shuncha soniya tegilmaydi
+MUDDAT = 90 * 60  # shundan keyin yangi video boshlanmaydi
 NS = {"a": "http://www.w3.org/2005/Atom", "yt": "http://www.youtube.com/xml/schemas/2015"}
 OEMBED = "https://www.youtube.com/oembed?format=json&url=https://www.youtube.com/watch?v={}"
 META = ["video_id", "kanal", "sarlavha", "joylangan"]
@@ -225,7 +227,7 @@ def kvota_turi(x):
 
 
 def vaqtinchalik_xato(x):
-    return limit_xatosi(x) or any(k in str(x) for k in ("500", "503", "UNAVAILABLE", "INTERNAL"))
+    return limit_xatosi(x) or any(k in str(x) for k in ("500", "503", "504", "UNAVAILABLE", "INTERNAL"))
 
 
 NOL_MUMKIN = {"probeg", "boyalgan_detallar", "avariya"}
@@ -323,48 +325,57 @@ def main():
     client = genai.Client(http_options=types.HttpOptions(timeout=300_000))
     tugagan, ketma_ket_limit = set(), 0
     band_soni = {m: 0 for m in modellar}
+    tayyor = {m: 0 for m in modellar}
+    boshlandi = time.time()
     for i, v in enumerate(tanlangan, 1):
         if all(m in tugagan for m in modellar):
             print("Barcha modellar limitga yetdi yoki juda band. Qolganlari keyingi ishga tushirishda ishlanadi.")
             break
+        if time.time() - boshlandi > MUDDAT:
+            print("Vaqt tugayapti. Qolganlari keyingi ishga tushirishda ishlanadi.")
+            break
         print(f"[{i}/{len(tanlangan)}] {v['kanal']} | {v['sarlavha']}")
         meta = [v["id"], v["kanal"], v["sarlavha"], v["joylangan"]]
         natija, holat = None, ""
-        for model in modellar:
-            if model in tugagan:
-                continue
-            for kutish in (60, None):
-                try:
-                    natija, tokenlar = tahlil(client, model, shablon, v["id"])
-                    sorov_yoz(model, "ok")
-                    holat = f"ok ({model}) [{tokenlar}]"
-                    break
-                except Exception as x:
-                    holat = f"xato ({model}): " + str(x)[:200].replace("\n", " ")
-                    sorov_yoz(model, "limit" if limit_xatosi(x) else "band" if vaqtinchalik_xato(x) else "xato")
-                    if limit_xatosi(x):
-                        kvota = kvota_turi(x)
-                        holat += f" [kvota: {kvota}]"
-                        print(f"  {model} limit: {kvota}")
-                        if "PerDay" in kvota:
-                            tugagan.add(model)
-                            break
-                    if "404" in str(x) or "NOT_FOUND" in str(x):
-                        print(f"  {model} topilmadi, bu ishda boshqa ishlatilmaydi")
-                        tugagan.add(model)
-                        break
-                    if not (vaqtinchalik_xato(x) and kutish):
-                        break
-                    print(f"  {model} band, {kutish} soniya kutamiz...")
-                    time.sleep(kutish)
-            if natija:
-                band_soni[model] = 0
+        sinalgan = set()
+        while natija is None:
+            nomzod = [m for m in modellar if m not in tugagan and m not in sinalgan]
+            if not nomzod:
                 break
-            if model not in tugagan and vaqtinchalik_xato(holat) and not limit_xatosi(holat):
-                band_soni[model] += 1
-                if band_soni[model] >= 3:
+            # bo'sh turgan birinchi model, hammasi band bo'lsa eng erta bo'shaydigani
+            model = min(nomzod, key=lambda m: max(tayyor[m] - time.time(), 0))
+            kutish = tayyor[model] - time.time()
+            if kutish > 0:
+                print(f"  hamma model band, {kutish:.0f} soniya kutamiz...")
+                time.sleep(kutish)
+            sinalgan.add(model)
+            try:
+                natija, tokenlar = tahlil(client, model, shablon, v["id"])
+                sorov_yoz(model, "ok")
+                holat = f"ok ({model}) [{tokenlar}]"
+                band_soni[model] = 0
+            except Exception as x:
+                holat = f"xato ({model}): " + str(x)[:200].replace("\n", " ")
+                sorov_yoz(model, "limit" if limit_xatosi(x) else "band" if vaqtinchalik_xato(x) else "xato")
+                if limit_xatosi(x):
+                    kvota = kvota_turi(x)
+                    holat += f" [kvota: {kvota}]"
+                    print(f"  {model} limit: {kvota}")
+                    if "PerDay" in kvota:
+                        tugagan.add(model)
+                    tayyor[model] = time.time() + 60
+                elif "404" in str(x) or "NOT_FOUND" in str(x):
+                    print(f"  {model} topilmadi, bu ishda boshqa ishlatilmaydi")
                     tugagan.add(model)
-                    print(f"  {model} 3 ta videoda ketma-ket band. Limitni saqlash uchun bu ishda boshqa ishlatilmaydi")
+                elif vaqtinchalik_xato(x):
+                    band_soni[model] += 1
+                    tayyor[model] = time.time() + DAM
+                    print(f"  {model} band, keyingi modelga o'tamiz")
+                    if band_soni[model] >= 4:
+                        tugagan.add(model)
+                        print(f"  {model} ketma-ket 4 marta band. Limitni saqlash uchun bu ishda boshqa ishlatilmaydi")
+                else:
+                    print("  ", holat)
         if natija:
             yoz(MASHINALAR, META + ["olingan_sana", "bozor"] + MAYDONLAR,
                 [meta + [tozala(natija.olingan_sana, "olingan_sana"), tozala(natija.bozor, "bozor")] + [narx_tozala(tozala(getattr(m, k), k), m.valyuta) if k in NARXLAR else tozala(getattr(m, k), k) for k in MAYDONLAR] for m in natija.mashinalar])
