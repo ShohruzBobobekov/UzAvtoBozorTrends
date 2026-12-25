@@ -7,6 +7,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import quote_plus
 from zoneinfo import ZoneInfo
 
 from google import genai
@@ -19,12 +20,17 @@ KUZATUVLAR = DATA / "kuzatuvlar.csv"
 VIDEOLAR = DATA / "videolar.csv"
 KANAL_ID = DATA / "kanal_id.json"
 SOROVLAR = DATA / "sorovlar.csv"
+KORISHLAR = DATA / "korishlar.csv"
+YANGI_KANALLAR = DATA / "yangi_kanallar.csv"
 KUNLIK_LIMIT = 20
 DAM = 300  # band modelga shuncha soniya tegilmaydi
 MUDDAT = 90 * 60  # shundan keyin yangi video boshlanmaydi
-NS = {"a": "http://www.w3.org/2005/Atom", "yt": "http://www.youtube.com/xml/schemas/2015"}
+NS = {"a": "http://www.w3.org/2005/Atom", "yt": "http://www.youtube.com/xml/schemas/2015",
+      "media": "http://search.yahoo.com/mrss/"}
+QIDIRUV = "https://www.youtube.com/results?search_query={}&sp=EgQIAxAB"  # oxirgi hafta, faqat video
 OEMBED = "https://www.youtube.com/oembed?format=json&url=https://www.youtube.com/watch?v={}"
 META = ["video_id", "kanal", "sarlavha", "joylangan"]
+KORISH = {}  # video_id -> (kanal, sarlavha, joylangan, ko'rishlar)
 
 
 class Mashina(BaseModel):
@@ -116,6 +122,9 @@ def kanal_videolari(kid, chegara):
         link = e.find("a:link", NS)
         if link is not None and "/shorts/" in link.get("href", ""):
             continue
+        stat = e.find(".//media:statistics", NS)
+        if stat is not None:
+            KORISH[e.findtext("yt:videoId", "", NS)] = (kanal, e.findtext("a:title", "-", NS), sana.date().isoformat(), int(stat.get("views") or 0))
         if sana >= chegara:
             videolar.append({"id": e.findtext("yt:videoId", "", NS), "kanal": kanal,
                              "sarlavha": e.findtext("a:title", "-", NS), "joylangan": sana.date().isoformat()})
@@ -134,10 +143,64 @@ def kanal_videolari_ytdlp(kid, chegara):
         if not e.get("timestamp"):
             continue
         sana = datetime.fromtimestamp(e["timestamp"], timezone.utc)
+        if e.get("view_count") is not None:
+            KORISH[e["id"]] = (kanal, e.get("title") or "-", sana.date().isoformat(), int(e["view_count"]))
         if sana >= chegara:
             videolar.append({"id": e["id"], "kanal": kanal, "sarlavha": e.get("title") or "-",
                              "joylangan": sana.date().isoformat()})
     return kanal, videolar
+
+
+def korishlarni_yoz():
+    if not KORISH:
+        return
+    jami = {}
+    if KORISHLAR.exists():
+        with KORISHLAR.open(encoding="utf-8-sig", newline="") as f:
+            jami = {r["video_id"]: r for r in csv.DictReader(f, delimiter=";")}
+    hozir = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    for vid, (kanal, sarlavha, joylangan, soni) in KORISH.items():
+        jami[vid] = {"video_id": vid, "kanal": kanal, "sarlavha": sarlavha, "joylangan": joylangan, "korishlar": soni, "olchangan": hozir}
+    with KORISHLAR.open("w", encoding="utf-8-sig", newline="") as f:
+        w = csv.DictWriter(f, META + ["korishlar", "olchangan"], delimiter=";")
+        w.writeheader()
+        w.writerows(jami.values())
+
+
+def kanal_qidir(maydonlar, sozlar, istisno):
+    from yt_dlp import YoutubeDL
+    topilgan = {}
+    with YoutubeDL({"extract_flat": True, "playlistend": 30, "quiet": True, "no_warnings": True, "socket_timeout": 20}) as y:
+        for q in sozlar_royxati("qidiruv_sozlari.txt"):
+            try:
+                natijalar = y.extract_info(QIDIRUV.format(quote_plus(q)), download=False).get("entries") or []
+            except Exception as x:
+                print("Qidiruv xatosi:", q, str(x)[:100])
+                continue
+            for e in natijalar:
+                sarlavha = (e.get("title") or "").lower()
+                kid = e.get("channel_id")
+                if not kid or kid in maydonlar or (e.get("duration") or 0) < 180:
+                    continue
+                if any(s in sarlavha for s in sozlar) and not any(s in sarlavha for s in istisno):
+                    k = topilgan.setdefault(kid, {"kanal": e.get("channel") or "-", "videolar": {}})
+                    k["videolar"][e["id"]] = (int(e.get("view_count") or 0), e["title"])
+    qatorlar = []
+    for kid, k in topilgan.items():
+        v = sorted(k["videolar"].values(), reverse=True)
+        qatorlar.append([k["kanal"], f"https://www.youtube.com/channel/{kid}", len(v), sum(x[0] for x in v), v[0][1]])
+    qatorlar.sort(key=lambda r: r[3], reverse=True)
+    if not qatorlar:
+        print("Yangi kanal topilmadi")
+        return
+    with YANGI_KANALLAR.open("w", encoding="utf-8-sig", newline="") as f:
+        csv.writer(f, delimiter=";").writerows([["kanal", "link", "video_soni", "korishlar", "eng_kop_korilgan"]] + qatorlar)
+    jadval = ["### Ro'yxatda yo'q kanallar (oxirgi hafta)", "| Kanal | Video | Ko'rishlar | Misol |", "|---|---|---|---|"]
+    jadval += [f"| [{a.replace('|', ' ')}]({b}) | {c} | {d} | {e.replace('|', ' ')[:70]} |" for a, b, c, d, e in qatorlar[:30]]
+    print("\n".join(jadval))
+    if os.getenv("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+            f.write("\n".join(jadval) + "\n\n")
 
 
 def qolda_berilgan(link):
@@ -305,7 +368,13 @@ def main():
         except Exception as x:
             print("Kanal xatosi:", manzil, x)
     KANAL_ID.write_text(json.dumps(kesh, ensure_ascii=False, indent=1), encoding="utf-8")
-    kanaldan.sort(key=lambda v: v["joylangan"], reverse=True)
+    korishlarni_yoz()
+    try:
+        kanal_qidir(set(kesh.values()), sozlar, istisno)
+    except Exception as x:
+        print("Kanal qidiruvi ishlamadi:", x)
+    # bir kunda joylanganlardan ko'p ko'rilgani oldin
+    kanaldan.sort(key=lambda v: (v["joylangan"], KORISH.get(v["id"], (0, 0, 0, 0))[3]), reverse=True)
     navbat += [v for v in kanaldan if v["bozor_videosi"]] + [v for v in kanaldan if not v["bozor_videosi"]]
 
     bor, tanlangan, sarlavhalar, diler_soni = bajarilganlar(), [], set(), 0
