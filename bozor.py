@@ -160,7 +160,7 @@ def bajarilganlar():
     if not VIDEOLAR.exists():
         return set()
     with VIDEOLAR.open(encoding="utf-8-sig", newline="") as f:
-        return {r["video_id"] for r in csv.DictReader(f, delimiter=";") if r["holat"].startswith("ok")}
+        return {r["video_id"] for r in csv.DictReader(f, delimiter=";") if r["holat"].startswith(("ok", "uzun"))}
 
 
 def yoz(fayl, sarlavhalar, qatorlar):
@@ -233,9 +233,9 @@ def vaqtinchalik_xato(x):
 NOL_MUMKIN = {"probeg", "boyalgan_detallar", "avariya"}
 
 
-BOSH_SOZLAR = {"", "_", "-float", "none", "null", "n/a", "aytilmagan"}
+BOSH_SOZLAR = {"", "_", "-float", "none", "null", "n/a", "aytilmagan", "ko'rsatilmagan", "aniqlanmagan", "--"}
 NARXLAR = ("soralgan_narx", "oxirgi_narx", "xaridor_taklifi")
-TELEFON = re.compile(r"(?<!\d)(?:\+?998[\s-]?)?\(?\d{2}\)?[\s-]\d{3}[\s-]?\d{2}[\s-]?\d{2}(?!\d)")
+TELEFON = re.compile(r"\+?998[\s-]?\(?\d{2}\)?[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{2}(?!\d)|(?<!\d)\(?\d{2}\)?[\s-]\d{3}[\s-]?\d{2}[\s-]?\d{2}(?!\d)|(?<!\d)(?:33|50|55|77|88|9\d)\d{7}(?!\d)")
 
 
 def telefonsiz(matn):
@@ -252,7 +252,7 @@ def tozala(qiymat, maydon=""):
         return "-"
     if kichik in ("yo'q", "yoq") and maydon != "avariya":
         return "0" if maydon == "boyalgan_detallar" else "-"
-    return telefonsiz(qiymat)
+    return qiymat if maydon in NARXLAR else telefonsiz(qiymat)
 
 
 def narx_tozala(qiymat, valyuta):
@@ -364,6 +364,9 @@ def main():
                     if "PerDay" in kvota:
                         tugagan.add(model)
                     tayyor[model] = time.time() + 60
+                elif "exceeds the maximum number of tokens" in str(x):
+                    holat = "uzun: video Gemini uchun juda uzun, qayta olinmaydi"
+                    break
                 elif "404" in str(x) or "NOT_FOUND" in str(x):
                     print(f"  {model} topilmadi, bu ishda boshqa ishlatilmaydi")
                     tugagan.add(model)

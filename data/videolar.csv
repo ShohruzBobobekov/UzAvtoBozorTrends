@@ -180,7 +180,7 @@ Ddkzw1jWqiw;Avto bozor;Матиз нархлари авто Бозор MATIZ NAR
 rw9Nf-7BmoM;AFSONA TV;20 DEKABR FARGONA MASHINA BOZORIDA KIA BONGO HUNDAY PORTER VARYANTGA BARTERGA BANK ORQALI ;2026-12-20;ok (gemini-3.6-flash) [kirish 101827, chiqish 7724];8;2026-12-25T10:50:27+00:00
 eRHZS2qCZrA;ARZONI VODIYDA;20.12.2026 | DAMAS NARXLARI 2026 | ANDIJON MASHINA BOZORI;2026-12-20;ok (gemini-4-hydrogen) [kirish 83093, chiqish 12611];9;2026-12-25T10:52:41+00:00
 XONaPfjo7Iw;ARZONI VODIYDA;20.12.2026 | TICO NARXLARI 2026 | ANDIJON MASHINA BOZORI;2026-12-20;ok (gemini-4-hydrogen) [kirish 64378, chiqish 7776];6;2026-12-25T10:53:36+00:00
-rE7aVjuoMSI;ARZONI VODIYDA;ANDIJON MASHIN BOZORI;2026-12-20;"xato (gemini-3.8-flash): 400 INVALID_ARGUMENT. {'error': {'code': 400, 'message': 'The input token count exceeds the maximum number of tokens allowed (1048576); input token count: 1250173.', 'status': 'INVALID_ARGUMENT'}}";0;2026-12-25T10:55:07+00:00
+rE7aVjuoMSI;ARZONI VODIYDA;ANDIJON MASHIN BOZORI;2026-12-20;uzun: video Gemini uchun juda uzun, qayta olinmaydi;0;2026-12-25T10:55:07+00:00
 fhLgaQxltKc;Sherzod Avto;Sergeli moshina bozorida narxlar qulamoqda odam kam;2026-12-19;ok (gemini-3.8-flash) [kirish 39411, chiqish 5652];6;2026-12-25T10:56:12+00:00
 Tl3sLAd1XCQ;Maruf Abzor;БУГУНГИ НАРХЛАР🔥КАШКАДАРЁ КАМАШИ МОШИНА БОЗОРИ;2026-12-18;xato (gemini-4-hydrogen): 503 UNAVAILABLE. {'error': {'code': 503, 'message': 'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.', 'status': 'UNAVAILABLE'}};0;2026-12-25T11:01:07+00:00
 XEvFBfFf1L8;G'ANISHER UZ;25 DEKABR OSIYO AVTO AKMAL AKADAN REAL SAVDO. IZG'IRIN SOVUQDA SAVDO AVJIDA BO'LMOQDA;2026-12-25;ok (gemini-4-hydrogen) [kirish 232811, chiqish 10555];3;2026-12-25T11:07:56+00:00
