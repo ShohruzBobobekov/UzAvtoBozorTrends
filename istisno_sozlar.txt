@@ -22,3 +22,5 @@ traktor
 texnika bozor
 muravey
 муравей
+efir
+эфир

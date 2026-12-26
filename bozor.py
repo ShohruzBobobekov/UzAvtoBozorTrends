@@ -296,7 +296,7 @@ def vaqtinchalik_xato(x):
 NOL_MUMKIN = {"probeg", "boyalgan_detallar", "avariya"}
 
 
-BOSH_SOZLAR = {"", "_", "-float", "none", "null", "n/a", "aytilmagan", "ko'rsatilmagan", "aniqlanmagan", "--"}
+BOSH_SOZLAR = {"", "-", "_", "aytilmadi", "ko'rsatilmadi", "-float", "none", "null", "n/a", "aytilmagan", "ko'rsatilmagan", "aniqlanmagan", "--"}
 NARXLAR = ("soralgan_narx", "oxirgi_narx", "xaridor_taklifi")
 TELEFON = re.compile(r"\+?998[\s-]?\(?\d{2}\)?[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{2}(?!\d)|(?<!\d)\(?\d{2}\)?[\s-]\d{3}[\s-]?\d{2}[\s-]?\d{2}(?!\d)|(?<!\d)(?:33|50|55|77|88|9\d)\d{7}(?!\d)")
 
@@ -315,7 +315,7 @@ def tozala(qiymat, maydon=""):
         return "-"
     if kichik in ("yo'q", "yoq") and maydon != "avariya":
         return "0" if maydon == "boyalgan_detallar" else "-"
-    return qiymat if maydon in NARXLAR else telefonsiz(qiymat)
+    return q if maydon in NARXLAR else telefonsiz(q)
 
 
 PUL = NARXLAR + ("boshlangich_tolov", "kredit_qoldigi", "oylik_tolov")
