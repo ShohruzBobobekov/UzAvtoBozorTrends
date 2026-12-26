@@ -265,6 +265,12 @@ def limit_hisoboti():
             f.write("\n".join(qatorlar) + "\n")
 
 
+def buzilgan(mashinalar):
+    # ustunlar siljib ketgan javob: narx yoki valyuta o'rnida boshqa maydonlar matni turadi
+    yomon = sum("|" in f"{m.soralgan_narx}{m.oxirgi_narx}{m.xaridor_taklifi}{m.valyuta}" or len(m.valyuta or "") > 20 for m in mashinalar)
+    return yomon >= 2 and yomon * 4 >= len(mashinalar)
+
+
 def tahlil(client, model, shablon, vid):
     javob = client.models.generate_content(
         model=model,
@@ -276,6 +282,8 @@ def tahlil(client, model, shablon, vid):
     )
     if javob.parsed is None:
         raise ValueError("bo'sh javob: " + (javob.text or "")[:150])
+    if buzilgan(javob.parsed.mashinalar):
+        raise ValueError("buzilgan javob: ustunlar siljigan")
     u = javob.usage_metadata
     tokenlar = f"kirish {(u.prompt_token_count or 0) + (getattr(u, 'tool_use_prompt_token_count', None) or 0)}, chiqish {(u.candidates_token_count or 0) + (u.thoughts_token_count or 0)}" if u else "-"
     return javob.parsed, tokenlar
