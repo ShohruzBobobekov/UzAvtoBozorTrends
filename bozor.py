@@ -266,8 +266,8 @@ def limit_hisoboti():
 
 
 def buzilgan(mashinalar):
-    # ustunlar siljib ketgan javob: narx yoki valyuta o'rnida boshqa maydonlar matni turadi
-    yomon = sum("|" in f"{m.soralgan_narx}{m.oxirgi_narx}{m.xaridor_taklifi}{m.valyuta}" or len(m.valyuta or "") > 20 for m in mashinalar)
+    # ustunlar siljib ketgan javob: valyuta o'rnida boshqa maydon matni turadi
+    yomon = sum(not re.fullmatch(r"-|\$|usd|(aqsh )?dollar[i]?|(mln |million )?(so.?m|sum)i?|yevro|euro", tozala(m.valyuta).lower()) for m in mashinalar)
     return yomon >= 2 and yomon * 4 >= len(mashinalar)
 
 
