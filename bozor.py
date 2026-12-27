@@ -23,7 +23,7 @@ SOROVLAR = DATA / "sorovlar.csv"
 KORISHLAR = DATA / "korishlar.csv"
 YANGI_KANALLAR = DATA / "yangi_kanallar.csv"
 KUNLIK_LIMIT = 20
-DAM = 300  # band modelga shuncha soniya tegilmaydi
+DAM = 300  # band modelga shuncha soniya tegilmaydi, ketma-ket band bo'lsa 2 va 4 baravar
 MUDDAT = 90 * 60  # shundan keyin yangi video boshlanmaydi
 NS = {"a": "http://www.w3.org/2005/Atom", "yt": "http://www.youtube.com/xml/schemas/2015",
       "media": "http://search.yahoo.com/mrss/"}
@@ -298,7 +298,7 @@ def kvota_turi(x):
 
 
 def vaqtinchalik_xato(x):
-    return limit_xatosi(x) or any(k in str(x) for k in ("500", "503", "504", "UNAVAILABLE", "INTERNAL"))
+    return limit_xatosi(x) or any(k in str(x) for k in ("500", "503", "504", "UNAVAILABLE", "INTERNAL", "timed out"))
 
 
 NOL_MUMKIN = {"probeg", "boyalgan_detallar", "avariya"}
@@ -443,6 +443,8 @@ def main():
             # bo'sh turgan birinchi model, hammasi band bo'lsa eng erta bo'shaydigani
             model = min(nomzod, key=lambda m: max(tayyor[m] - time.time(), 0))
             kutish = tayyor[model] - time.time()
+            if kutish > 0 and time.time() + kutish - boshlandi > MUDDAT:
+                break
             if kutish > 0:
                 print(f"  hamma model band, {kutish:.0f} soniya kutamiz...")
                 time.sleep(kutish)
@@ -470,13 +472,19 @@ def main():
                     tugagan.add(model)
                 elif vaqtinchalik_xato(x):
                     band_soni[model] += 1
-                    tayyor[model] = time.time() + DAM
+                    tayyor[model] = time.time() + DAM * min(2 ** (band_soni[model] - 1), 4)
                     print(f"  {model} band, keyingi modelga o'tamiz")
-                    if band_soni[model] >= 4:
-                        tugagan.add(model)
-                        print(f"  {model} ketma-ket 4 marta band. Limitni saqlash uchun bu ishda boshqa ishlatilmaydi")
                 else:
                     print("  ", holat)
+        if not natija and not sinalgan:
+            print("Vaqt yoki modellar tugadi. Qolganlari keyingi ishga tushirishda ishlanadi.")
+            break
+        if not natija and "qayta" not in v and holat.startswith("xato") and vaqtinchalik_xato(holat) and not limit_xatosi(holat):
+            v["qayta"] = True
+            tanlangan.append(v)
+            print("  navbat oxiriga qo'yildi")
+            time.sleep(20)
+            continue
         if natija:
             if shubhali(natija.mashinalar):
                 holat += " [shubhali: qo'shimcha maydonlar]"
