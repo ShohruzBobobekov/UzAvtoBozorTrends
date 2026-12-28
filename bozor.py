@@ -307,10 +307,12 @@ def arxivni_yangila(kesh, savdo_sozlari, istisno):
 
 def arxivdan(soni, bor, chegara, savdo_sozlari):
     # 4 tadan 3 tasi "sotilgan mashinalar", 1 tasi "real savdo". Mashinasi eng kam va to'lgan oylardan eng uzoq oy oldin olinadi,
-    # shunda butun yil avval siyrak, keyin zich to'ladi
+    # shunda butun yil avval siyrak, keyin zich to'ladi. Oy ichida eng ko'p oyda videosi bor kanal oldin: chiziq bir xil manbadan chiqadi
     oy_raqami = lambda s: int(s[:4]) * 12 + int(s[5:7])
     turi = lambda r: bool(SOTILGAN.search(r["sarlavha"]))
-    qatorlar = [r for r in oqi(ARXIV) if r["video_id"] not in bor and r["joylangan"] < chegara and int(r["davomiylik"]) <= 3600]
+    hammasi = oqi(ARXIV)
+    qamrov = Counter((k, t) for k, t, _ in {(r["kanal"], turi(r), r["joylangan"][:7]) for r in hammasi})
+    qatorlar = [r for r in hammasi if r["video_id"] not in bor and r["joylangan"] < chegara and int(r["davomiylik"]) <= 3600]
     oyda, kunda, kanalda, tanlangan = {True: Counter(), False: Counter()}, Counter(), Counter(), []
 
     def belgila(r, mashina):
@@ -321,7 +323,8 @@ def arxivdan(soni, bor, chegara, savdo_sozlari):
     def navbati(r):
         oy, sanoq = oy_raqami(r["joylangan"]), oyda[turi(r)]
         uzoqlik = min((abs(oy - o) for o, n in sanoq.items() if n // 40 > sanoq[oy] // 40), default=99)
-        return sanoq[oy] // 40, -uzoqlik, kanalda[r["kanal"], turi(r), r["joylangan"][:7]], kunda[r["joylangan"]], -int(r["korishlar"])
+        return (sanoq[oy] // 40, -uzoqlik, kanalda[r["kanal"], turi(r), r["joylangan"][:7]], -qamrov[r["kanal"], turi(r)],
+                kunda[r["joylangan"]], -int(r["korishlar"]))
 
     for r in oqi(VIDEOLAR):
         if r["holat"].startswith("ok") and any(s in r["sarlavha"].lower() for s in savdo_sozlari):
