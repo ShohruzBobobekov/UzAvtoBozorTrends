@@ -249,7 +249,11 @@ def arxivni_yangila(kesh, savdo_sozlari, istisno):
             except Exception as x:
                 print("Arxiv kanali xatosi:", manzil, x)
     manbalar += [(QIDIRUV_ESKI.format(quote_plus(f"osiyo avto real savdo {oy}")), 60) for oy in OYLAR]
+    boshlandi = time.time()
     for url, chegara in manbalar:
+        if time.time() - boshlandi > 600:  # ro'yxat yig'ish videolar vaqtini yemasin
+            print("Arxiv: 10 daqiqa tugadi, qolgan manbalar keyingi safar")
+            break
         sozlama = {"extract_flat": True, "playlistend": chegara, "quiet": True, "no_warnings": True, "socket_timeout": 20,
                    "extractor_args": {"youtubetab": {"approximate_date": [""]}}}
         try:
