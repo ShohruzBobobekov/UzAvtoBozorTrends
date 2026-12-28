@@ -1,10 +1,8 @@
 # Sarlavhasida shu so'zlar bor videolarda savdo oxirigacha ko'rsatiladi: mashina qancha so'ralib, qanchaga ketgani ko'rinadi.
-# Har ishda 15 videodan 7 tasi shulardan: 3 ta yangi, 4 ta eski.
+# Har ishda 15 videodan 7 tasi shulardan: 3 ta yangi, 4 ta eski. "osiyo avto" yozilmaydi: unga kredit reklamalari ham tushadi.
 real savdo
 rral savdo
 реал савдо
-osiyo avto
-осиё авто
 sotilgan
 сотилган
 сатылган

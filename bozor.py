@@ -306,29 +306,30 @@ def arxivni_yangila(kesh, savdo_sozlari, istisno):
 
 
 def arxivdan(soni, bor, chegara, savdo_sozlari):
-    # mashinasi eng kam oylar oldin; ular ko'p bo'lsa, to'lgan oylardan eng uzog'i. Shunda butun yil avval siyrak, keyin zich to'ladi
+    # 4 tadan 3 tasi "sotilgan mashinalar", 1 tasi "real savdo". Mashinasi eng kam va to'lgan oylardan eng uzoq oy oldin olinadi,
+    # shunda butun yil avval siyrak, keyin zich to'ladi
     oy_raqami = lambda s: int(s[:4]) * 12 + int(s[5:7])
+    turi = lambda r: bool(SOTILGAN.search(r["sarlavha"]))
     qatorlar = [r for r in oqi(ARXIV) if r["video_id"] not in bor and r["joylangan"] < chegara and int(r["davomiylik"]) <= 3600]
-    oyda, kunda, kanalda, tanlangan = Counter(), Counter(), Counter(), []
+    oyda, kunda, kanalda, tanlangan = {True: Counter(), False: Counter()}, Counter(), Counter(), []
 
     def belgila(r, mashina):
-        oyda[oy_raqami(r["joylangan"])] += mashina
+        oyda[turi(r)][oy_raqami(r["joylangan"])] += mashina
         kunda[r["joylangan"]] += 1
-        kanalda[r["kanal"], r["joylangan"][:7]] += 1
+        kanalda[r["kanal"], turi(r), r["joylangan"][:7]] += 1
 
     def navbati(r):
-        oy = oy_raqami(r["joylangan"])
-        uzoqlik = min((abs(oy - o) for o, n in oyda.items() if n // 40 > oyda[oy] // 40), default=99)
-        return (oyda[oy] // 40, -uzoqlik, not SOTILGAN.search(r["sarlavha"]), kanalda[r["kanal"], r["joylangan"][:7]],
-                kunda[r["joylangan"]], -int(r["korishlar"]))
+        oy, sanoq = oy_raqami(r["joylangan"]), oyda[turi(r)]
+        uzoqlik = min((abs(oy - o) for o, n in sanoq.items() if n // 40 > sanoq[oy] // 40), default=99)
+        return sanoq[oy] // 40, -uzoqlik, kanalda[r["kanal"], turi(r), r["joylangan"][:7]], kunda[r["joylangan"]], -int(r["korishlar"])
 
     for r in oqi(VIDEOLAR):
         if r["holat"].startswith("ok") and any(s in r["sarlavha"].lower() for s in savdo_sozlari):
             belgila(r, max(int(r["mashina_soni"] or 0), 20))  # kam mashinali videolar bitta oyda to'planib qolmasin
-    while qatorlar and len(tanlangan) < soni:
-        r = min(qatorlar, key=navbati)
+    for i in range(min(soni, len(qatorlar))):
+        r = min([r for r in qatorlar if turi(r) == (i % 4 != 3)] or qatorlar, key=navbati)
         qatorlar.remove(r)
-        belgila(r, 40 if SOTILGAN.search(r["sarlavha"]) else 20)
+        belgila(r, 40 if turi(r) else 20)
         tanlangan.append({"id": r["video_id"], "kanal": r["kanal"], "sarlavha": r["sarlavha"], "joylangan": r["joylangan"],
                           "arxiv": " [arxiv]" if r["aniq"] == "1" else " [arxiv, sana taxminiy]"})
     return tanlangan
