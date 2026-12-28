@@ -10,6 +10,8 @@ Dastur kanallar ro'yxatidagi yangi mashina bozori videolarini topadi, har birini
 | `shablon.txt` | Gemini'ga beriladigan shablon. Dasturga tegmasdan shu faylni o'zgartirsa bo'ladi |
 | `kanallar.txt` | Kuzatiladigan kanallar. Har qatorda kanal linki, kanal ID (UC...) yoki shu kanalning istalgan video linki |
 | `kalit_sozlar.txt` | Sarlavhasida shu so'zlardan biri bor videolar olinadi |
+| `savdo_sozlar.txt` | Sarlavhasida shu so'zlar bor "real savdo" videolari alohida ulush bilan olinadi |
+| `arxiv_kanallar.txt` | Eski "real savdo" videolari shu kanallardan qidiriladi |
 | `requirements.txt` | Kerakli Python kutubxonalari |
 | `.github/workflows/bozor.yml` | GitHub'dagi "Run workflow" tugmasi |
 
@@ -27,6 +29,7 @@ Actions → "Bozor videolari" → Run workflow. Maydonlar:
 
 - `kunlar`: oxirgi necha kunda joylangan videolar olinsin (standart 7).
 - `maks`: bir marta ishga tushganda nechta video ishlansin (standart 15). Bepul tarif kuniga 8 soat video.
+- `arxiv`: nechtasi eski "real savdo" videosi bo'lsin (standart 4). Avval butun yil siyrak, keyin oralari to'ladi.
 - `linklar`: ro'yxatda yo'q kanaldan bitta-ikkita video kerak bo'lsa, linklarini bo'sh joy bilan yozing.
 - `model`: Gemini modeli. "Model topilmadi" xatosi chiqsa, shu yerga boshqa model nomini yozing.
 
@@ -37,6 +40,9 @@ Actions → "Bozor videolari" → Run workflow. Maydonlar:
 | `mashinalar.csv` | Har bir mashina bitta qator |
 | `kuzatuvlar.csv` | Shablonga sig'magan kuzatuvlar, vaqti bilan |
 | `videolar.csv` | Qaysi video qachon ishlandi, holati (ok yoki xato) |
+| `arxiv.csv` | Eski "real savdo" videolari ro'yxati, haftada bir yangilanadi |
 | `kanal_id.json` | Kanal ID'lari xotirasi, har safar qayta qidirmaslik uchun |
 
 Bir marta "ok" bo'lgan video qayta ishlanmaydi. Xato bo'lganlari keyingi safar qayta urinib ko'riladi.
+
+Telefon va davlat raqamlari saqlanmaydi: `[tel]`, `60 [raqam]` (viloyat kodi qoladi).

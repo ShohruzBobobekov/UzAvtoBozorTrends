@@ -5,7 +5,8 @@ import re
 import time
 import urllib.request
 import xml.etree.ElementTree as ET
-from datetime import datetime, timedelta, timezone
+from collections import Counter
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote_plus
 from zoneinfo import ZoneInfo
@@ -22,12 +23,18 @@ KANAL_ID = DATA / "kanal_id.json"
 SOROVLAR = DATA / "sorovlar.csv"
 KORISHLAR = DATA / "korishlar.csv"
 YANGI_KANALLAR = DATA / "yangi_kanallar.csv"
+ARXIV = DATA / "arxiv.csv"
+ARXIV_KUN = 400  # eski videolar shuncha kun orqaga qidiriladi
 KUNLIK_LIMIT = 20
 DAM = 300  # band modelga shuncha soniya tegilmaydi, ketma-ket band bo'lsa 2 va 4 baravar
 MUDDAT = 90 * 60  # shundan keyin yangi video boshlanmaydi
 NS = {"a": "http://www.w3.org/2005/Atom", "yt": "http://www.youtube.com/xml/schemas/2015",
       "media": "http://search.yahoo.com/mrss/"}
 QIDIRUV = "https://www.youtube.com/results?search_query={}&sp=EgQIAxAB"  # oxirgi hafta, faqat video
+QIDIRUV_ESKI = "https://www.youtube.com/results?search_query={}&sp=EgIQAQ%3D%3D"  # istalgan vaqt, faqat video
+OYLAR = {"yanvar": "yanvar|январ", "fevral": "fevral|феврал", "mart": "mart|март", "aprel": "aprel|апрел", "may": "may|май",
+         "iyun": "iyun|июн", "iyul": "iyul|июл", "avgust": "avgust|август", "sentyabr": "sent(?:ya|a)br|сент(?:я|а)бр",
+         "oktyabr": "okt(?:ya|a)br|окт(?:я|а)бр", "noyabr": "noyabr|ноябр", "dekabr": "dekabr|декабр"}
 OEMBED = "https://www.youtube.com/oembed?format=json&url=https://www.youtube.com/watch?v={}"
 META = ["video_id", "kanal", "sarlavha", "joylangan"]
 KORISH = {}  # video_id -> (kanal, sarlavha, joylangan, ko'rishlar)
@@ -203,6 +210,120 @@ def kanal_qidir(maydonlar, sozlar, istisno):
             f.write("\n".join(jadval) + "\n\n")
 
 
+def sarlavha_sanasi(sarlavha, joylangan):
+    # "16 APREL" aniq sana; ro'yxatdagi "8 oy oldin" taxminiy, u faqat yilni tanlash va tekshirish uchun
+    farq = timedelta(days=35 if (date.today() - joylangan).days < 360 else 370)
+    topilgan = []
+    for oy, naqsh in enumerate(OYLAR.values(), 1):
+        for kun in re.findall(rf"(?<!\d)(\d{{1,2}})\s*[-–.]?\s*(?:{naqsh})", sarlavha.lower()):
+            for yil in (joylangan.year, joylangan.year - 1):
+                try:
+                    sana = date(yil, oy, int(kun))
+                except ValueError:
+                    continue
+                if timedelta(days=-2) <= joylangan - sana <= farq:
+                    topilgan.append(sana)
+    return max(topilgan, default=None)
+
+
+def oqi(fayl):
+    if not fayl.exists():
+        return []
+    with fayl.open(encoding="utf-8-sig", newline="") as f:
+        return list(csv.DictReader(f, delimiter=";"))
+
+
+def arxivni_yangila(kesh, savdo_sozlari, istisno):
+    # eski "real savdo" videolari ro'yxati, haftada bir yangilanadi
+    hozir = datetime.now(timezone.utc)
+    jami = {r["video_id"]: r for r in oqi(ARXIV)}
+    if jami and max(r["olchangan"] for r in jami.values()) > (hozir - timedelta(days=7)).isoformat():
+        return
+    from yt_dlp import YoutubeDL
+    manbalar = []
+    for qator in Path("arxiv_kanallar.txt").read_text(encoding="utf-8").splitlines():
+        manzil = qator.split("#")[0].strip()
+        if manzil:
+            try:
+                manbalar.append((f"https://www.youtube.com/channel/{kanal_idsi(manzil, kesh)}/videos", 1500))
+            except Exception as x:
+                print("Arxiv kanali xatosi:", manzil, x)
+    manbalar += [(QIDIRUV_ESKI.format(quote_plus(f"osiyo avto real savdo {oy}")), 60) for oy in OYLAR]
+    for url, chegara in manbalar:
+        sozlama = {"extract_flat": True, "playlistend": chegara, "quiet": True, "no_warnings": True, "socket_timeout": 20,
+                   "extractor_args": {"youtubetab": {"approximate_date": [""]}}}
+        try:
+            with YoutubeDL(sozlama) as y:
+                info = y.extract_info(url, download=False)
+        except Exception as x:
+            print("Arxiv xatosi:", url, str(x)[:100])
+            continue
+        topildi = 0
+        for e in info.get("entries") or []:
+            sarlavha = e.get("title") or ""
+            kichik = sarlavha.lower()
+            if not e.get("timestamp") or not any(s in kichik for s in savdo_sozlari) or any(s in kichik for s in istisno):
+                continue
+            joylangan = datetime.fromtimestamp(e["timestamp"], timezone.utc).date()
+            sana = sarlavha_sanasi(sarlavha, joylangan)
+            # "1 yil oldin" degani 12 oygacha adashadi, sarlavhada sanasi bo'lmasa olinmaydi
+            if (sana or joylangan) < (hozir - timedelta(days=ARXIV_KUN if sana else 330)).date():
+                continue
+            topildi += 1
+            jami[e["id"]] = {"video_id": e["id"], "kanal": e.get("channel") or info.get("channel") or "-", "sarlavha": sarlavha,
+                             "joylangan": (sana or joylangan).isoformat(), "aniq": int(bool(sana)), "korishlar": int(e.get("view_count") or 0),
+                             "davomiylik": int(e.get("duration") or 0), "olchangan": hozir.isoformat(timespec="seconds")}
+        print(f"Arxiv: {info.get('channel') or info.get('title') or url} | {topildi} ta mos video")
+    if jami:
+        with ARXIV.open("w", encoding="utf-8-sig", newline="") as f:
+            w = csv.DictWriter(f, META + ["aniq", "korishlar", "davomiylik", "olchangan"], delimiter=";")
+            w.writeheader()
+            w.writerows(sorted(jami.values(), key=lambda r: r["joylangan"], reverse=True))
+
+
+def arxivdan(soni, bor, chegara, savdo_sozlari):
+    # avval butun yil siyrak (bir-biridan uzoq oylar), keyin oralari to'ladi
+    oy_raqami = lambda s: int(s[:4]) * 12 + int(s[5:7])
+    qatorlar = [r for r in oqi(ARXIV) if r["video_id"] not in bor and r["joylangan"] < chegara and int(r["davomiylik"]) <= 3600]
+    bazada = [r["joylangan"] for r in oqi(VIDEOLAR) if r["holat"].startswith("ok") and any(s in r["sarlavha"].lower() for s in savdo_sozlari)]
+    oyda, kunda, tanlangan = Counter(map(oy_raqami, bazada)), Counter(bazada), []
+
+    def navbati(r):
+        oy = oy_raqami(r["joylangan"])
+        uzoqlik = min((abs(oy - o) for o, n in oyda.items() if n > oyda[oy]), default=99)
+        return r["aniq"] != "1", oyda[oy], -uzoqlik, kunda[r["joylangan"]], -int(r["korishlar"])
+
+    while qatorlar and len(tanlangan) < soni:
+        r = min(qatorlar, key=navbati)
+        qatorlar.remove(r)
+        oyda[oy_raqami(r["joylangan"])] += 1
+        kunda[r["joylangan"]] += 1
+        tanlangan.append({"id": r["video_id"], "kanal": r["kanal"], "sarlavha": r["sarlavha"], "joylangan": r["joylangan"], "arxiv": True})
+    return tanlangan
+
+
+def arxiv_hisoboti(bor):
+    oylar = {}
+    for r in oqi(ARXIV):
+        o = oylar.setdefault(r["joylangan"][:7], [0, 0])
+        o[0] += 1
+        o[1] += r["video_id"] in bor
+    if not oylar:
+        return
+    jadval = ["### Eski \"real savdo\" videolari", "| Oy | Topildi | Bazada |", "|---|---|---|"]
+    jadval += [f"| {oy} | {a} | {b} |" for oy, (a, b) in sorted(oylar.items(), reverse=True)]
+    print("\n".join(jadval))
+    if os.getenv("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+            f.write("\n".join(jadval) + "\n\n")
+
+
+def arala(guruhlar):
+    # ish yarmida to'xtab qolsa ham har turdan bo'lishi uchun tekis aralashtiriladi
+    joylar = [((i + 0.5) / len(g), n, v) for n, g in enumerate(guruhlar) for i, v in enumerate(g)]
+    return [v for _, _, v in sorted(joylar, key=lambda j: j[:2])]
+
+
 def qolda_berilgan(link):
     vid = video_idsi(link)
     if not vid:
@@ -220,10 +341,10 @@ def sozlar_royxati(fayl):
 
 
 def bajarilganlar():
-    if not VIDEOLAR.exists():
-        return set()
-    with VIDEOLAR.open(encoding="utf-8-sig", newline="") as f:
-        return {r["video_id"] for r in csv.DictReader(f, delimiter=";") if r["holat"].startswith(("ok", "uzun"))}
+    qatorlar = oqi(VIDEOLAR)
+    # o'chirilgan yoki yopiq video limitni behuda yemasligi uchun 3 marta doimiy xatodan keyin olinmaydi
+    xato = Counter(r["video_id"] for r in qatorlar if r["holat"].startswith("xato") and not vaqtinchalik_xato(r["holat"]))
+    return {r["video_id"] for r in qatorlar if r["holat"].startswith(("ok", "uzun"))} | {v for v, n in xato.items() if n >= 3}
 
 
 def yoz(fayl, sarlavhalar, qatorlar):
@@ -309,9 +430,12 @@ NARXLAR = ("soralgan_narx", "oxirgi_narx", "xaridor_taklifi")
 TELEFON = re.compile(r"\+?998[\s-]?\(?\d{2}\)?[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{2}(?!\d)|(?<!\d)\(?\d{2}\)?[\s-]\d{3}[\s-]?\d{2}[\s-]?\d{2}(?!\d)|(?<!\d)(?:33|50|55|77|88|9\d)\d{7}(?!\d)")
 
 
-def telefonsiz(matn):
-    # repo ochiq, sotuvchilarning raqamlari saqlanmaydi
-    return TELEFON.sub("[tel]", matn or "")
+DAVLAT_RAQAMI = re.compile(r"\b(\d{2})\s?(?:[A-Z]\s?\d{3}(?:\s?[A-Z]{2})?|\d{3}\s?[A-Z]{3})\b")
+
+
+def shaxsiysiz(matn):
+    # repo ochiq: telefon va davlat raqami saqlanmaydi, faqat viloyat kodi qoladi
+    return DAVLAT_RAQAMI.sub(r"\1 [raqam]", TELEFON.sub("[tel]", matn or ""))
 
 
 def tozala(qiymat, maydon=""):
@@ -323,7 +447,7 @@ def tozala(qiymat, maydon=""):
         return "-"
     if kichik in ("yo'q", "yoq") and maydon != "avariya":
         return "0" if maydon == "boyalgan_detallar" else "-"
-    return q if maydon in NARXLAR else telefonsiz(q)
+    return q if maydon in NARXLAR else shaxsiysiz(q)
 
 
 PUL = NARXLAR + ("boshlangich_tolov", "kredit_qoldigi", "oylik_tolov")
@@ -352,13 +476,15 @@ def main():
     kunlar = int(os.getenv("KUNLAR") or 7)
     maks = int(os.getenv("MAKS") or 15)
     diler_maks = int(os.getenv("DILER") or 3)
+    arxiv_soni = int(os.getenv("ARXIV") or 4)
     modellar = [m.strip() for m in (os.getenv("MODEL") or "gemini-helium,gemini-4-hydrogen,gemini-3.8-flash,gemini-3.6-flash").split(",") if m.strip()]
     linklar = (os.getenv("LINKLAR") or "").split()
 
     DATA.mkdir(exist_ok=True)
     shablon = Path("shablon.txt").read_text(encoding="utf-8")
     bozor_sozlari = sozlar_royxati("bozor_sozlar.txt")
-    sozlar = sozlar_royxati("kalit_sozlar.txt") + bozor_sozlari
+    savdo_sozlari = sozlar_royxati("savdo_sozlar.txt")
+    sozlar = sozlar_royxati("kalit_sozlar.txt") + bozor_sozlari + savdo_sozlari
     istisno = sozlar_royxati("istisno_sozlar.txt")
     kesh = json.loads(KANAL_ID.read_text(encoding="utf-8")) if KANAL_ID.exists() else {}
     chegara = datetime.now(timezone.utc) - timedelta(days=kunlar)
@@ -384,12 +510,17 @@ def main():
             for v in videolar:
                 sarlavha = v["sarlavha"].lower()
                 if any(s in sarlavha for s in sozlar) and not any(s in sarlavha for s in istisno):
-                    v["bozor_videosi"] = any(s in sarlavha for s in bozor_sozlari)
+                    v["savdo"] = any(s in sarlavha for s in savdo_sozlari)
+                    v["bozor_videosi"] = v["savdo"] or any(s in sarlavha for s in bozor_sozlari)
                     kanaldan.append(v)
                     mos += 1
             print(f"Kanal: {kanal} | {manzil} | {yol} | yangi video {len(videolar)}, mos {mos}")
         except Exception as x:
             print("Kanal xatosi:", manzil, x)
+    try:
+        arxivni_yangila(kesh, savdo_sozlari, istisno)
+    except Exception as x:
+        print("Arxiv yangilanmadi:", x)
     KANAL_ID.write_text(json.dumps(kesh, ensure_ascii=False, indent=1), encoding="utf-8")
     korishlarni_yoz()
     try:
@@ -417,8 +548,17 @@ def main():
             bor.add(v["id"])
             sarlavhalar.add(kalit)
             tanlangan.append(v)
-    tanlangan = tanlangan[:maks]
-    print(f"Ishlanadigan videolar: {len(tanlangan)}")
+    # 15 videodan 3 tasi yangi "real savdo", 4 tasi eski, qolgani oddiy bozor; oddiysi yetmasa, joyini eskilari to'ldiradi
+    qolda = tanlangan[:sum(v.get("joylangan") == "-" for v in tanlangan)]
+    qolgan = tanlangan[len(qolda):]
+    savdo = [v for v in qolgan if v.get("savdo")][:maks // 5]
+    oddiy = [v for v in qolgan if not v.get("savdo")]
+    joy = max(maks - len(qolda) - len(savdo), 0)
+    arxiv = arxivdan(min(max(arxiv_soni, joy - len(oddiy)), joy), bor, chegara.date().isoformat(), savdo_sozlari) if arxiv_soni else []
+    oddiy = oddiy[:joy - len(arxiv)]
+    tanlangan = (qolda + arala([oddiy, arxiv, savdo]))[:maks]
+    arxiv_hisoboti(bajarilganlar())
+    print(f"Ishlanadigan videolar: {len(tanlangan)} (oddiy {len(oddiy)}, yangi savdo {len(savdo)}, eski savdo {len(arxiv)})")
 
     client = genai.Client(http_options=types.HttpOptions(timeout=300_000))
     tugagan, ketma_ket_limit = set(), 0
@@ -432,7 +572,7 @@ def main():
         if time.time() - boshlandi > MUDDAT:
             print("Vaqt tugayapti. Qolganlari keyingi ishga tushirishda ishlanadi.")
             break
-        print(f"[{i}/{len(tanlangan)}] {v['kanal']} | {v['sarlavha']}")
+        print(f"[{i}/{len(tanlangan)}] {v['kanal']} | {v['sarlavha']}{' | eski, ' + v['joylangan'] if v.get('arxiv') else ''}")
         meta = [v["id"], v["kanal"], v["sarlavha"], v["joylangan"]]
         natija, holat = None, ""
         sinalgan = set()
@@ -488,9 +628,11 @@ def main():
         if natija:
             if shubhali(natija.mashinalar):
                 holat += " [shubhali: qo'shimcha maydonlar]"
+            if v.get("arxiv"):
+                holat += " [arxiv]"
             yoz(MASHINALAR, META + ["olingan_sana", "bozor"] + MAYDONLAR,
                 [meta + [tozala(natija.olingan_sana, "olingan_sana"), tozala(natija.bozor, "bozor")] + mashina_qatori(m) for m in natija.mashinalar])
-            yoz(KUZATUVLAR, META + ["kuzatuv"], [meta + [telefonsiz(k)] for k in natija.kuzatuvlar])
+            yoz(KUZATUVLAR, META + ["kuzatuv"], [meta + [shaxsiysiz(k)] for k in natija.kuzatuvlar])
         print("  ", holat, f"({len(natija.mashinalar)} ta mashina)" if natija else "")
         yoz(VIDEOLAR, META + ["holat", "mashina_soni", "ishlangan"],
             [meta + [holat, len(natija.mashinalar) if natija else 0, datetime.now(timezone.utc).isoformat(timespec="seconds")]])

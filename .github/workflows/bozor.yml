@@ -12,6 +12,9 @@ on:
       diler:
         description: "Bozor bo'lmagan videolar (diler, avtosalon) soni"
         default: "3"
+      arxiv:
+        description: "Eski real savdo videolari soni"
+        default: "4"
       linklar:
         description: "Qo'shimcha video linklari (bo'sh joy bilan ajrating)"
         default: ""
@@ -41,6 +44,7 @@ jobs:
           KUNLAR: ${{ inputs.kunlar }}
           MAKS: ${{ inputs.maks }}
           DILER: ${{ inputs.diler }}
+          ARXIV: ${{ inputs.arxiv }}
           LINKLAR: ${{ inputs.linklar }}
           MODEL: ${{ inputs.model }}
       - if: always()
