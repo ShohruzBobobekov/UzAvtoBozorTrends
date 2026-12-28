@@ -25,6 +25,8 @@ KORISHLAR = DATA / "korishlar.csv"
 YANGI_KANALLAR = DATA / "yangi_kanallar.csv"
 ARXIV = DATA / "arxiv.csv"
 ARXIV_KUN = 400  # eski videolar shuncha kun orqaga qidiriladi
+ARXIV_QIDIRUV = ["osiyo avto real savdo", "sotilgan mashinalar mashina bozori narxlari"]
+SOTILGAN = re.compile("sotilgan|сотилган|сатыл[гғ]ан", re.I)  # bunday videoda 40-80 ta sotilgan mashina bo'ladi, "real savdo"da 3-7 ta
 KUNLIK_LIMIT = 20
 DAM = 300  # band modelga shuncha soniya tegilmaydi, ketma-ket band bo'lsa 2 va 4 baravar
 MUDDAT = 90 * 60  # shundan keyin yangi video boshlanmaydi
@@ -226,6 +228,18 @@ def sarlavha_sanasi(sarlavha, joylangan):
     return max(topilgan, default=None)
 
 
+def tartibdan_sana(videolar):
+    # kanal ro'yxati yangidan eskiga tartiblangan: "5 oy oldin" guruhidagi videolar shu oy ichiga teng taqsimlanadi
+    kunlar = [datetime.fromtimestamp(e["timestamp"], timezone.utc).date() if e.get("timestamp") else None for e in videolar]
+    guruhlar = sorted({k for k in kunlar if k}, reverse=True)
+    keyingi = {a: min((a - b).days, 31) for a, b in zip(guruhlar, guruhlar[1:])}
+    soni, orni, natija = Counter(kunlar), Counter(), []
+    for k in kunlar:
+        natija.append(k and k - timedelta(days=int((orni[k] + 0.5) / soni[k] * keyingi.get(k, 30))))
+        orni[k] += 1
+    return natija
+
+
 def oqi(fayl):
     if not fayl.exists():
         return []
@@ -248,7 +262,7 @@ def arxivni_yangila(kesh, savdo_sozlari, istisno):
                 manbalar.append((f"https://www.youtube.com/channel/{kanal_idsi(manzil, kesh)}/videos", 1500))
             except Exception as x:
                 print("Arxiv kanali xatosi:", manzil, x)
-    manbalar += [(QIDIRUV_ESKI.format(quote_plus(f"osiyo avto real savdo {oy}")), 60) for oy in OYLAR]
+    manbalar += [(QIDIRUV_ESKI.format(quote_plus(f"{q} {oy}")), 60) for q in ARXIV_QIDIRUV for oy in OYLAR]
     boshlandi = time.time()
     for url, chegara in manbalar:
         if time.time() - boshlandi > 600:  # ro'yxat yig'ish videolar vaqtini yemasin
@@ -262,21 +276,27 @@ def arxivni_yangila(kesh, savdo_sozlari, istisno):
         except Exception as x:
             print("Arxiv xatosi:", url, str(x)[:100])
             continue
-        topildi = 0
-        for e in info.get("entries") or []:
+        videolar = [e for e in info.get("entries") or [] if e]
+        # qidiruv natijasi sana bo'yicha tartiblanmagan, unda faqat sarlavhasida sanasi bor videolar olinadi
+        hisob = tartibdan_sana(videolar) if url.endswith("/videos") else [None] * len(videolar)
+        topildi, farqlar = 0, []
+        for e, taxmin in zip(videolar, hisob):
             sarlavha = e.get("title") or ""
             kichik = sarlavha.lower()
             if not e.get("timestamp") or not any(s in kichik for s in savdo_sozlari) or any(s in kichik for s in istisno):
                 continue
-            joylangan = datetime.fromtimestamp(e["timestamp"], timezone.utc).date()
-            sana = sarlavha_sanasi(sarlavha, joylangan)
-            # "1 yil oldin" degani 12 oygacha adashadi, sarlavhada sanasi bo'lmasa olinmaydi
-            if (sana or joylangan) < (hozir - timedelta(days=ARXIV_KUN if sana else 330)).date():
+            aniq = sarlavha_sanasi(sarlavha, datetime.fromtimestamp(e["timestamp"], timezone.utc).date())
+            sana = aniq or taxmin
+            if not sana or sana < (hozir - timedelta(days=ARXIV_KUN if aniq else 330)).date():
                 continue
+            if aniq and taxmin:
+                farqlar.append(abs((aniq - taxmin).days))
             topildi += 1
             jami[e["id"]] = {"video_id": e["id"], "kanal": e.get("channel") or info.get("channel") or "-", "sarlavha": sarlavha,
-                             "joylangan": (sana or joylangan).isoformat(), "aniq": int(bool(sana)), "korishlar": int(e.get("view_count") or 0),
+                             "joylangan": sana.isoformat(), "aniq": int(bool(aniq)), "korishlar": int(e.get("view_count") or 0),
                              "davomiylik": int(e.get("duration") or 0), "olchangan": hozir.isoformat(timespec="seconds")}
+        if farqlar:
+            print(f"   sana hisobi sarlavhadagidan o'rtacha {sum(farqlar) / len(farqlar):.0f} kun farq qildi ({len(farqlar)} ta video)")
         print(f"Arxiv: {info.get('channel') or info.get('title') or url} | {topildi} ta mos video")
     if jami:
         with ARXIV.open("w", encoding="utf-8-sig", newline="") as f:
@@ -286,23 +306,31 @@ def arxivni_yangila(kesh, savdo_sozlari, istisno):
 
 
 def arxivdan(soni, bor, chegara, savdo_sozlari):
-    # avval butun yil siyrak (bir-biridan uzoq oylar), keyin oralari to'ladi
+    # mashinasi eng kam oylar oldin; ular ko'p bo'lsa, to'lgan oylardan eng uzog'i. Shunda butun yil avval siyrak, keyin zich to'ladi
     oy_raqami = lambda s: int(s[:4]) * 12 + int(s[5:7])
     qatorlar = [r for r in oqi(ARXIV) if r["video_id"] not in bor and r["joylangan"] < chegara and int(r["davomiylik"]) <= 3600]
-    bazada = [r["joylangan"] for r in oqi(VIDEOLAR) if r["holat"].startswith("ok") and any(s in r["sarlavha"].lower() for s in savdo_sozlari)]
-    oyda, kunda, tanlangan = Counter(map(oy_raqami, bazada)), Counter(bazada), []
+    oyda, kunda, kanalda, tanlangan = Counter(), Counter(), Counter(), []
+
+    def belgila(r, mashina):
+        oyda[oy_raqami(r["joylangan"])] += mashina
+        kunda[r["joylangan"]] += 1
+        kanalda[r["kanal"], r["joylangan"][:7]] += 1
 
     def navbati(r):
         oy = oy_raqami(r["joylangan"])
-        uzoqlik = min((abs(oy - o) for o, n in oyda.items() if n > oyda[oy]), default=99)
-        return r["aniq"] != "1", oyda[oy], -uzoqlik, kunda[r["joylangan"]], -int(r["korishlar"])
+        uzoqlik = min((abs(oy - o) for o, n in oyda.items() if n // 40 > oyda[oy] // 40), default=99)
+        return (oyda[oy] // 40, -uzoqlik, not SOTILGAN.search(r["sarlavha"]), kanalda[r["kanal"], r["joylangan"][:7]],
+                kunda[r["joylangan"]], -int(r["korishlar"]))
 
+    for r in oqi(VIDEOLAR):
+        if r["holat"].startswith("ok") and any(s in r["sarlavha"].lower() for s in savdo_sozlari):
+            belgila(r, max(int(r["mashina_soni"] or 0), 20))  # kam mashinali videolar bitta oyda to'planib qolmasin
     while qatorlar and len(tanlangan) < soni:
         r = min(qatorlar, key=navbati)
         qatorlar.remove(r)
-        oyda[oy_raqami(r["joylangan"])] += 1
-        kunda[r["joylangan"]] += 1
-        tanlangan.append({"id": r["video_id"], "kanal": r["kanal"], "sarlavha": r["sarlavha"], "joylangan": r["joylangan"], "arxiv": True})
+        belgila(r, 40 if SOTILGAN.search(r["sarlavha"]) else 20)
+        tanlangan.append({"id": r["video_id"], "kanal": r["kanal"], "sarlavha": r["sarlavha"], "joylangan": r["joylangan"],
+                          "arxiv": " [arxiv]" if r["aniq"] == "1" else " [arxiv, sana taxminiy]"})
     return tanlangan
 
 
@@ -434,12 +462,12 @@ NARXLAR = ("soralgan_narx", "oxirgi_narx", "xaridor_taklifi")
 TELEFON = re.compile(r"\+?998[\s-]?\(?\d{2}\)?[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{2}(?!\d)|(?<!\d)\(?\d{2}\)?[\s-]\d{3}[\s-]?\d{2}[\s-]?\d{2}(?!\d)|(?<!\d)(?:33|50|55|77|88|9\d)\d{7}(?!\d)")
 
 
-DAVLAT_RAQAMI = re.compile(r"\b(\d{2})\s?(?:[A-Z]\s?\d{3}(?:\s?[A-Z]{2})?|\d{3}\s?[A-Z]{3})\b")
+DAVLAT_RAQAMI = re.compile(r"\b(\d{2})\s?(?:[A-Z]\s?\d{3}(?:\s?[A-Z]{2})?|\d{3}\s?[A-Z]{3})\b|\b[A-Z] \d{3} [A-Z]{2}\b")
 
 
 def shaxsiysiz(matn):
     # repo ochiq: telefon va davlat raqami saqlanmaydi, faqat viloyat kodi qoladi
-    return DAVLAT_RAQAMI.sub(r"\1 [raqam]", TELEFON.sub("[tel]", matn or ""))
+    return DAVLAT_RAQAMI.sub(lambda m: f"{m[1]} [raqam]" if m[1] else "[raqam]", TELEFON.sub("[tel]", matn or ""))
 
 
 def tozala(qiymat, maydon=""):
@@ -555,7 +583,7 @@ def main():
     # 15 videodan 3 tasi yangi "real savdo", 4 tasi eski, qolgani oddiy bozor; oddiysi yetmasa, joyini eskilari to'ldiradi
     qolda = tanlangan[:sum(v.get("joylangan") == "-" for v in tanlangan)]
     qolgan = tanlangan[len(qolda):]
-    savdo = [v for v in qolgan if v.get("savdo")][:maks // 5]
+    savdo = sorted((v for v in qolgan if v.get("savdo")), key=lambda v: not SOTILGAN.search(v["sarlavha"]))[:maks // 5]
     oddiy = [v for v in qolgan if not v.get("savdo")]
     joy = max(maks - len(qolda) - len(savdo), 0)
     arxiv = arxivdan(min(max(arxiv_soni, joy - len(oddiy)), joy), bor, chegara.date().isoformat(), savdo_sozlari) if arxiv_soni else []
@@ -632,8 +660,7 @@ def main():
         if natija:
             if shubhali(natija.mashinalar):
                 holat += " [shubhali: qo'shimcha maydonlar]"
-            if v.get("arxiv"):
-                holat += " [arxiv]"
+            holat += v.get("arxiv", "")
             yoz(MASHINALAR, META + ["olingan_sana", "bozor"] + MAYDONLAR,
                 [meta + [tozala(natija.olingan_sana, "olingan_sana"), tozala(natija.bozor, "bozor")] + mashina_qatori(m) for m in natija.mashinalar])
             yoz(KUZATUVLAR, META + ["kuzatuv"], [meta + [shaxsiysiz(k)] for k in natija.kuzatuvlar])

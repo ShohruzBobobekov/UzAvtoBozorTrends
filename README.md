@@ -11,7 +11,7 @@ Dastur kanallar ro'yxatidagi yangi mashina bozori videolarini topadi, har birini
 | `kanallar.txt` | Kuzatiladigan kanallar. Har qatorda kanal linki, kanal ID (UC...) yoki shu kanalning istalgan video linki |
 | `kalit_sozlar.txt` | Sarlavhasida shu so'zlardan biri bor videolar olinadi |
 | `savdo_sozlar.txt` | Sarlavhasida shu so'zlar bor "real savdo" videolari alohida ulush bilan olinadi |
-| `arxiv_kanallar.txt` | Eski "real savdo" videolari shu kanallardan qidiriladi |
+| `arxiv_kanallar.txt` | Eski "real savdo" va "sotilgan mashinalar" videolari shu kanallardan qidiriladi. Kanal qo'shsangiz, `data/arxiv.csv` ni o'chiring, keyingi ishda ro'yxat qaytadan yig'iladi |
 | `requirements.txt` | Kerakli Python kutubxonalari |
 | `.github/workflows/bozor.yml` | GitHub'dagi "Run workflow" tugmasi |
 
