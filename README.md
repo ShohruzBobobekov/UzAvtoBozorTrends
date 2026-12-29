@@ -12,6 +12,7 @@ Dastur kanallar ro'yxatidagi yangi mashina bozori videolarini topadi, har birini
 | `kalit_sozlar.txt` | Sarlavhasida shu so'zlardan biri bor videolar olinadi |
 | `savdo_sozlar.txt` | Sarlavhasida shu so'zlar bor "real savdo" videolari alohida ulush bilan olinadi |
 | `arxiv_kanallar.txt` | Eski "real savdo" va "sotilgan mashinalar" videolari shu kanallardan qidiriladi. Kanal qo'shsangiz, `data/arxiv.csv` ni o'chiring, keyingi ishda ro'yxat qaytadan yig'iladi |
+| `navbat.txt` | Birinchi navbatda olinadigan videolar, har qatorda bitta link. Bazaga tushgani qayta olinmaydi |
 | `requirements.txt` | Kerakli Python kutubxonalari |
 | `.github/workflows/bozor.yml` | GitHub'dagi "Run workflow" tugmasi |
 
@@ -28,7 +29,7 @@ Dastur kanallar ro'yxatidagi yangi mashina bozori videolarini topadi, har birini
 Actions → "Bozor videolari" → Run workflow. Maydonlar:
 
 - `kunlar`: oxirgi necha kunda joylangan videolar olinsin (standart 7).
-- `maks`: bir marta ishga tushganda nechta video ishlansin (standart 15). Bepul tarif kuniga 8 soat video.
+- `maks`: bir marta ishga tushganda nechta video ishlansin (standart 15). Hamma model bir vaqtda ishlaydi, har birining bepul limiti kuniga 20 so'rov.
 - `arxiv`: nechtasi eski "real savdo" videosi bo'lsin (standart 4). Avval butun yil siyrak, keyin oralari to'ladi.
 - `linklar`: ro'yxatda yo'q kanaldan bitta-ikkita video kerak bo'lsa, linklarini bo'sh joy bilan yozing.
 - `model`: Gemini modeli. "Model topilmadi" xatosi chiqsa, shu yerga boshqa model nomini yozing.

@@ -6,6 +6,7 @@ import time
 import urllib.request
 import xml.etree.ElementTree as ET
 from collections import Counter
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote_plus
@@ -28,8 +29,11 @@ ARXIV_KUN = 400  # eski videolar shuncha kun orqaga qidiriladi
 ARXIV_QIDIRUV = ["osiyo avto real savdo", "sotilgan mashinalar mashina bozori narxlari"]
 SOTILGAN = re.compile("sotilgan|сотилган|сатыл[гғ]ан", re.I)  # bunday videoda 40-80 ta sotilgan mashina bo'ladi, "real savdo"da 3-7 ta
 KUNLIK_LIMIT = 20
-DAM = 300  # band modelga shuncha soniya tegilmaydi, ketma-ket band bo'lsa 2 va 4 baravar
+DAM = 150  # band modelga shuncha soniya tegilmaydi; uzoqroq kutish yordam bermaydi, kunlik 20 urinish esa 90 daqiqaga yetadi
+BAND_CHEGARA = 12  # bitta video bir ishda ko'pi bilan shuncha marta "band" javobini oladi
 MUDDAT = 90 * 60  # shundan keyin yangi video boshlanmaydi
+QADAM = 5  # shuncha soniyada bir bo'shagan model qidiriladi
+TOSHKENT = ZoneInfo("Asia/Tashkent")
 NS = {"a": "http://www.w3.org/2005/Atom", "yt": "http://www.youtube.com/xml/schemas/2015",
       "media": "http://search.yahoo.com/mrss/"}
 QIDIRUV = "https://www.youtube.com/results?search_query={}&sp=EgQIAxAB"  # oxirgi hafta, faqat video
@@ -305,6 +309,11 @@ def arxivni_yangila(kesh, savdo_sozlari, istisno):
             w.writerows(sorted(jami.values(), key=lambda r: r["joylangan"], reverse=True))
 
 
+def arxiv_videosi(r):
+    return {"id": r["video_id"], "kanal": r["kanal"], "sarlavha": r["sarlavha"], "joylangan": r["joylangan"],
+            "arxiv": " [arxiv]" if r["aniq"] == "1" else " [arxiv, sana taxminiy]"}
+
+
 def arxivdan(soni, bor, chegara, savdo_sozlari):
     # 4 tadan 3 tasi "sotilgan mashinalar", 1 tasi "real savdo". Mashinasi eng kam va to'lgan oylardan eng uzoq oy oldin olinadi,
     # shunda butun yil avval siyrak, keyin zich to'ladi. Oy ichida eng ko'p oyda videosi bor kanal oldin: chiziq bir xil manbadan chiqadi
@@ -333,8 +342,7 @@ def arxivdan(soni, bor, chegara, savdo_sozlari):
         r = min([r for r in qatorlar if turi(r) == (i % 4 != 3)] or qatorlar, key=navbati)
         qatorlar.remove(r)
         belgila(r, 40 if turi(r) else 20)
-        tanlangan.append({"id": r["video_id"], "kanal": r["kanal"], "sarlavha": r["sarlavha"], "joylangan": r["joylangan"],
-                          "arxiv": " [arxiv]" if r["aniq"] == "1" else " [arxiv, sana taxminiy]"})
+        tanlangan.append(arxiv_videosi(r))
     return tanlangan
 
 
@@ -364,11 +372,14 @@ def qolda_berilgan(link):
     vid = video_idsi(link)
     if not vid:
         raise ValueError("video ID topilmadi")
+    eski = next((r for r in oqi(ARXIV) if r["video_id"] == vid), None)
+    if eski:
+        return arxiv_videosi(eski) | {"qolda": True}
     try:
         info = json.loads(olish(OEMBED.format(vid)))
     except Exception:
         info = {}
-    return {"id": vid, "kanal": info.get("author_name", "-"), "sarlavha": info.get("title", "-"), "joylangan": "-"}
+    return {"id": vid, "kanal": info.get("author_name", "-"), "sarlavha": info.get("title", "-"), "joylangan": "-", "qolda": True}
 
 
 def sozlar_royxati(fayl):
@@ -408,14 +419,13 @@ def limit_hisoboti():
                     h["jami"] += r["natija"] != "limit"
                     h[r["natija"]] = h.get(r["natija"], 0) + 1
                     h["tugagan"] = r["natija"] == "limit"
-    toshkent = ZoneInfo("Asia/Tashkent")
-    qatorlar = [f"### Gemini limiti ({kun_boshi.astimezone(toshkent):%d.%m %H:%M} dan beri)", "",
+    qatorlar = [f"### Gemini limiti ({kun_boshi.astimezone(TOSHKENT):%d.%m %H:%M} dan beri)", "",
                 "| Model | Ishlatildi | Qoldi | Video o'tdi | Band | Holat |", "|---|---|---|---|---|---|"]
     for model, h in hisob.items():
         qatorlar.append(f"| {model} | {h['jami']} | ~{0 if h['tugagan'] else max(KUNLIK_LIMIT - h['jami'], 0)} | {h['ok']} | {h['band']} | {'limit tugagan' if h['tugagan'] else 'ochiq'} |")
     if not hisob:
         qatorlar.append("| - | 0 | - | 0 | 0 | bugun so'rov yuborilmagan |")
-    qatorlar += ["", f"Keyingi yangilanish: {(kun_boshi + timedelta(days=1)).astimezone(toshkent):%d.%m %H:%M} (Toshkent)"]
+    qatorlar += ["", f"Keyingi yangilanish: {(kun_boshi + timedelta(days=1)).astimezone(TOSHKENT):%d.%m %H:%M} (Toshkent)"]
     print("\n".join(qatorlar))
     if os.getenv("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
@@ -508,13 +518,96 @@ def shubhali(mashinalar):
     return len(mashinalar) >= 5 and all(tozala(m.sotish_sababi, "sotish_sababi") != "-" and tozala(m.ishonchnoma_muddati, "ishonchnoma_muddati") != "-" for m in mashinalar)
 
 
+def saqla(v, holat, natija=None):
+    meta = [v["id"], v["kanal"], v["sarlavha"], v["joylangan"]]
+    if natija:
+        if shubhali(natija.mashinalar):
+            holat += " [shubhali: qo'shimcha maydonlar]"
+        holat += v.get("arxiv", "")
+        yoz(MASHINALAR, META + ["olingan_sana", "bozor"] + MAYDONLAR,
+            [meta + [tozala(natija.olingan_sana, "olingan_sana"), tozala(natija.bozor, "bozor")] + mashina_qatori(m) for m in natija.mashinalar])
+        yoz(KUZATUVLAR, META + ["kuzatuv"], [meta + [shaxsiysiz(k)] for k in natija.kuzatuvlar])
+    yoz(VIDEOLAR, META + ["holat", "mashina_soni", "ishlangan"],
+        [meta + [holat, len(natija.mashinalar) if natija else 0, datetime.now(timezone.utc).isoformat(timespec="seconds")]])
+    return holat
+
+
+def ishla(modellar, shablon, tanlangan):
+    # hamma model bir vaqtda ishlaydi, har biri navbatdan o'ziga video oladi: bittasi band bo'lsa, boshqalari kutib turmaydi
+    mijoz = {m: genai.Client(http_options=types.HttpOptions(timeout=300_000)) for m in modellar}
+    navbat = [v | {"band": 0, "xato": set()} for v in tanlangan]
+    tayyor, tugagan, limit_soni, ishda, otdi = dict.fromkeys(modellar, 0), set(), Counter(), {}, 0
+    boshlandi = time.time()
+
+    def xabar(model, matn, v):
+        print(f"{datetime.now(TOSHKENT):%H:%M} {model} {matn} | {v['kanal']} | {v['sarlavha'][:90]}{' | eski, ' + v['joylangan'] if v.get('arxiv') else ''}")
+
+    with ThreadPoolExecutor(len(modellar)) as hovuz:
+        while True:
+            vaqt_bor = time.time() - boshlandi < MUDDAT
+            for model in modellar:
+                if not vaqt_bor or model in tugagan or tayyor[model] > time.time() or any(m == model for m, _, _ in ishda.values()):
+                    continue
+                v = next((v for v in navbat if model not in v["xato"]), None)
+                if v:
+                    navbat.remove(v)
+                    ishda[hovuz.submit(tahlil, mijoz[model], model, shablon, v["id"])] = (model, v, time.time())
+            if not ishda:
+                if not vaqt_bor or not any(m not in tugagan and m not in v["xato"] for v in navbat for m in modellar):
+                    break
+                time.sleep(QADAM)
+                continue
+            for ish in wait(ishda, timeout=QADAM, return_when=FIRST_COMPLETED).done:
+                model, v, boshi = ishda.pop(ish)
+                x = ish.exception()
+                # daqiqalik token limitiga tegmaslik uchun bitta modelga daqiqada bittadan ortiq video yuborilmaydi
+                tayyor[model] = max(boshi + 65, time.time() + 10)
+                sorov_yoz(model, "ok" if not x else "limit" if limit_xatosi(x) else "band" if vaqtinchalik_xato(x) else "xato")
+                if not x:
+                    natija, tokenlar = ish.result()
+                    otdi, limit_soni[model] = otdi + 1, 0
+                    xabar(model, f"ok, {len(natija.mashinalar)} ta mashina", v)
+                    print("  ", saqla(v, f"ok ({model}) [{tokenlar}]", natija))
+                    continue
+                holat = f"xato ({model}): " + str(x)[:200].replace("\n", " ")
+                qaytadi = True
+                if limit_xatosi(x):
+                    kvota = kvota_turi(x)
+                    holat += f" [kvota: {kvota}]"
+                    xabar(model, f"limit: {kvota}", v)
+                    limit_soni[model] += 1
+                    tayyor[model] = time.time() + 60
+                    if "PerDay" in kvota or limit_soni[model] >= 5:
+                        tugagan.add(model)
+                elif "exceeds the maximum number of tokens" in str(x):
+                    holat, qaytadi = "uzun: video Gemini uchun juda uzun, qayta olinmaydi", False
+                elif "404" in str(x) or "NOT_FOUND" in str(x):
+                    xabar(model, "topilmadi, bu ishda boshqa ishlatilmaydi", v)
+                    tugagan.add(model)
+                elif vaqtinchalik_xato(x):
+                    v["band"] += 1
+                    qaytadi = v["band"] < BAND_CHEGARA
+                    tayyor[model] = time.time() + DAM
+                    xabar(model, f"band ({time.time() - boshi:.0f} s)", v)
+                else:
+                    v["xato"].add(model)
+                    qaytadi = any(m not in v["xato"] and m not in tugagan for m in modellar)
+                    print("  ", holat)
+                if qaytadi:
+                    navbat.insert(3, v)
+                else:
+                    print("  ", saqla(v, holat))
+    print(f"Tugadi: {otdi} ta video o'tdi, {len(navbat)} tasi keyingi ishga tushirishga qoldi ({(time.time() - boshlandi) / 60:.0f} daqiqa).")
+
+
 def main():
     kunlar = int(os.getenv("KUNLAR") or 7)
     maks = int(os.getenv("MAKS") or 15)
     diler_maks = int(os.getenv("DILER") or 3)
     arxiv_soni = int(os.getenv("ARXIV") or 4)
     modellar = [m.strip() for m in (os.getenv("MODEL") or "gemini-helium,gemini-4-hydrogen,gemini-3.8-flash,gemini-3.6-flash").split(",") if m.strip()]
-    linklar = (os.getenv("LINKLAR") or "").split()
+    linklar = (os.getenv("LINKLAR") or "").split() + [q.split()[0] for q in Path("navbat.txt").read_text(encoding="utf-8").splitlines()
+                                                       if q.strip() and not q.startswith("#")]
 
     DATA.mkdir(exist_ok=True)
     shablon = Path("shablon.txt").read_text(encoding="utf-8")
@@ -585,8 +678,8 @@ def main():
             sarlavhalar.add(kalit)
             tanlangan.append(v)
     # 15 videodan 3 tasi yangi "real savdo", 4 tasi eski, qolgani oddiy bozor; oddiysi yetmasa, joyini eskilari to'ldiradi
-    qolda = tanlangan[:sum(v.get("joylangan") == "-" for v in tanlangan)]
-    qolgan = tanlangan[len(qolda):]
+    qolda = [v for v in tanlangan if v.get("qolda")][:maks]
+    qolgan = [v for v in tanlangan if not v.get("qolda")]
     savdo = sorted((v for v in qolgan if v.get("savdo")), key=lambda v: not SOTILGAN.search(v["sarlavha"]))[:maks // 5]
     oddiy = [v for v in qolgan if not v.get("savdo")]
     joy = max(maks - len(qolda) - len(savdo), 0)
@@ -594,88 +687,9 @@ def main():
     oddiy = oddiy[:joy - len(arxiv)]
     tanlangan = (qolda + arala([oddiy, arxiv, savdo]))[:maks]
     arxiv_hisoboti(bajarilganlar())
-    print(f"Ishlanadigan videolar: {len(tanlangan)} (oddiy {len(oddiy)}, yangi savdo {len(savdo)}, eski savdo {len(arxiv)})")
+    print(f"Ishlanadigan videolar: {len(tanlangan)} (tanlangan {len(qolda)}, oddiy {len(oddiy)}, yangi savdo {len(savdo)}, eski savdo {len(arxiv)})")
 
-    client = genai.Client(http_options=types.HttpOptions(timeout=300_000))
-    tugagan, ketma_ket_limit = set(), 0
-    band_soni = {m: 0 for m in modellar}
-    tayyor = {m: 0 for m in modellar}
-    boshlandi = time.time()
-    for i, v in enumerate(tanlangan, 1):
-        if all(m in tugagan for m in modellar):
-            print("Barcha modellar limitga yetdi yoki juda band. Qolganlari keyingi ishga tushirishda ishlanadi.")
-            break
-        if time.time() - boshlandi > MUDDAT:
-            print("Vaqt tugayapti. Qolganlari keyingi ishga tushirishda ishlanadi.")
-            break
-        print(f"[{i}/{len(tanlangan)}] {v['kanal']} | {v['sarlavha']}{' | eski, ' + v['joylangan'] if v.get('arxiv') else ''}")
-        meta = [v["id"], v["kanal"], v["sarlavha"], v["joylangan"]]
-        natija, holat = None, ""
-        sinalgan = set()
-        while natija is None:
-            nomzod = [m for m in modellar if m not in tugagan and m not in sinalgan]
-            if not nomzod:
-                break
-            # bo'sh turgan birinchi model, hammasi band bo'lsa eng erta bo'shaydigani
-            model = min(nomzod, key=lambda m: max(tayyor[m] - time.time(), 0))
-            kutish = tayyor[model] - time.time()
-            if kutish > 0 and time.time() + kutish - boshlandi > MUDDAT:
-                break
-            if kutish > 0:
-                print(f"  hamma model band, {kutish:.0f} soniya kutamiz...")
-                time.sleep(kutish)
-            sinalgan.add(model)
-            try:
-                natija, tokenlar = tahlil(client, model, shablon, v["id"])
-                sorov_yoz(model, "ok")
-                holat = f"ok ({model}) [{tokenlar}]"
-                band_soni[model] = 0
-            except Exception as x:
-                holat = f"xato ({model}): " + str(x)[:200].replace("\n", " ")
-                sorov_yoz(model, "limit" if limit_xatosi(x) else "band" if vaqtinchalik_xato(x) else "xato")
-                if limit_xatosi(x):
-                    kvota = kvota_turi(x)
-                    holat += f" [kvota: {kvota}]"
-                    print(f"  {model} limit: {kvota}")
-                    if "PerDay" in kvota:
-                        tugagan.add(model)
-                    tayyor[model] = time.time() + 60
-                elif "exceeds the maximum number of tokens" in str(x):
-                    holat = "uzun: video Gemini uchun juda uzun, qayta olinmaydi"
-                    break
-                elif "404" in str(x) or "NOT_FOUND" in str(x):
-                    print(f"  {model} topilmadi, bu ishda boshqa ishlatilmaydi")
-                    tugagan.add(model)
-                elif vaqtinchalik_xato(x):
-                    band_soni[model] += 1
-                    tayyor[model] = time.time() + DAM * min(2 ** (band_soni[model] - 1), 4)
-                    print(f"  {model} band, keyingi modelga o'tamiz")
-                else:
-                    print("  ", holat)
-        if not natija and not sinalgan:
-            print("Vaqt yoki modellar tugadi. Qolganlari keyingi ishga tushirishda ishlanadi.")
-            break
-        if not natija and "qayta" not in v and holat.startswith("xato") and vaqtinchalik_xato(holat) and not limit_xatosi(holat):
-            v["qayta"] = True
-            tanlangan.append(v)
-            print("  navbat oxiriga qo'yildi")
-            time.sleep(20)
-            continue
-        if natija:
-            if shubhali(natija.mashinalar):
-                holat += " [shubhali: qo'shimcha maydonlar]"
-            holat += v.get("arxiv", "")
-            yoz(MASHINALAR, META + ["olingan_sana", "bozor"] + MAYDONLAR,
-                [meta + [tozala(natija.olingan_sana, "olingan_sana"), tozala(natija.bozor, "bozor")] + mashina_qatori(m) for m in natija.mashinalar])
-            yoz(KUZATUVLAR, META + ["kuzatuv"], [meta + [shaxsiysiz(k)] for k in natija.kuzatuvlar])
-        print("  ", holat, f"({len(natija.mashinalar)} ta mashina)" if natija else "")
-        yoz(VIDEOLAR, META + ["holat", "mashina_soni", "ishlangan"],
-            [meta + [holat, len(natija.mashinalar) if natija else 0, datetime.now(timezone.utc).isoformat(timespec="seconds")]])
-        ketma_ket_limit = ketma_ket_limit + 1 if not natija and limit_xatosi(holat) else 0
-        if ketma_ket_limit >= 2:
-            print("Ketma-ket 2 ta videoda limit xatosi. Qolganlari keyingi ishga tushirishda ishlanadi.")
-            break
-        time.sleep(20)
+    ishla(modellar, shablon, tanlangan)
 
 
 if __name__ == "__main__":
