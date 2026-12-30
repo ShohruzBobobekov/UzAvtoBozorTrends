@@ -30,7 +30,7 @@ concurrency: bozor
 jobs:
   ishla:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 150
     steps:
       - name: Repoyni olish
         run: git clone --depth 1 "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" .

@@ -26,12 +26,14 @@ KORISHLAR = DATA / "korishlar.csv"
 YANGI_KANALLAR = DATA / "yangi_kanallar.csv"
 ARXIV = DATA / "arxiv.csv"
 ARXIV_KUN = 400  # eski videolar shuncha kun orqaga qidiriladi
+ARXIV_UZUN = 35 * 60  # bundan uzun video ikki baravar ko'p "band" javobini oladi
 ARXIV_QIDIRUV = ["osiyo avto real savdo", "sotilgan mashinalar mashina bozori narxlari"]
 SOTILGAN = re.compile("sotilgan|сотилган|сатыл[гғ]ан", re.I)  # bunday videoda 40-80 ta sotilgan mashina bo'ladi, "real savdo"da 3-7 ta
 KUNLIK_LIMIT = 20
 DAM = 150  # band modelga shuncha soniya tegilmaydi; uzoqroq kutish yordam bermaydi, kunlik 20 urinish esa 90 daqiqaga yetadi
 BAND_CHEGARA = 12  # bitta video bir ishda ko'pi bilan shuncha marta "band" javobini oladi
 MUDDAT = 90 * 60  # shundan keyin yangi video boshlanmaydi
+SOROV_VAQTI = 600_000  # Google serverining o'z chegarasi 10 daqiqa; 5 daqiqada uzilgan so'rov ham kunlik limitdan yer edi
 QADAM = 5  # shuncha soniyada bir bo'shagan model qidiriladi
 TOSHKENT = ZoneInfo("Asia/Tashkent")
 NS = {"a": "http://www.w3.org/2005/Atom", "yt": "http://www.youtube.com/xml/schemas/2015",
@@ -317,33 +319,31 @@ def arxiv_videosi(r):
 
 
 def arxivdan(soni, bor, chegara, savdo_sozlari):
-    # 4 tadan 3 tasi "sotilgan mashinalar", 1 tasi "real savdo". Mashinasi eng kam va to'lgan oylardan eng uzoq oy oldin olinadi,
-    # shunda butun yil avval siyrak, keyin zich to'ladi. Oy ichida eng ko'p oyda videosi bor kanal oldin: chiziq bir xil manbadan chiqadi
+    # 8 tadan 7 tasi "sotilgan mashinalar", 1 tasi "real savdo": birinchisida bitta videodan 50-90 ta savdo chiqadi, ikkinchisida 2-3 ta. Mashinasi eng kam va to'lgan oylardan eng uzoq oy oldin olinadi,
+    # shunda butun yil avval siyrak, keyin zich to'ladi. Oy ichida bitta videosidan eng ko'p mashina chiqadigan kanal oldin
     oy_raqami = lambda s: int(s[:4]) * 12 + int(s[5:7])
     turi = lambda r: bool(SOTILGAN.search(r["sarlavha"]))
-    hammasi = oqi(ARXIV)
-    qamrov = Counter((k, t) for k, t, _ in {(r["kanal"], turi(r), r["joylangan"][:7]) for r in hammasi})
-    qatorlar = [r for r in hammasi if r["video_id"] not in bor and r["joylangan"] < chegara and int(r["davomiylik"]) <= 3600]
-    oyda, kunda, kanalda, tanlangan = {True: Counter(), False: Counter()}, Counter(), Counter(), []
+    unum = unumi()
+    kutilgan = lambda r: unum.get(r["kanal"].split(" and ")[0], 12)
+    qatorlar = [r for r in oqi(ARXIV) if r["video_id"] not in bor and r["joylangan"] < chegara and int(r["davomiylik"]) <= ARXIV_UZUN]
+    oyda, kunda, tanlangan = {True: Counter(), False: Counter()}, Counter(), []
 
     def belgila(r, mashina):
         oyda[turi(r)][oy_raqami(r["joylangan"])] += mashina
         kunda[r["joylangan"]] += 1
-        kanalda[r["kanal"], turi(r), r["joylangan"][:7]] += 1
 
     def navbati(r):
         oy, sanoq = oy_raqami(r["joylangan"]), oyda[turi(r)]
         uzoqlik = min((abs(oy - o) for o, n in sanoq.items() if n // 40 > sanoq[oy] // 40), default=99)
-        return (sanoq[oy] // 40, -uzoqlik, kanalda[r["kanal"], turi(r), r["joylangan"][:7]], -qamrov[r["kanal"], turi(r)],
-                kunda[r["joylangan"]], -int(r["korishlar"]))
+        return sanoq[oy] // 40, -uzoqlik, -round(kutilgan(r) / 10), kunda[r["joylangan"]], -int(r["korishlar"])
 
     for r in oqi(VIDEOLAR):
         if r["holat"].startswith("ok") and any(s in r["sarlavha"].lower() for s in savdo_sozlari):
             belgila(r, max(int(r["mashina_soni"] or 0), 20))  # kam mashinali videolar bitta oyda to'planib qolmasin
     for i in range(min(soni, len(qatorlar))):
-        r = min([r for r in qatorlar if turi(r) == (i % 4 != 3)] or qatorlar, key=navbati)
+        r = min([r for r in qatorlar if turi(r) == (i % 8 != 7)] or qatorlar, key=navbati)
         qatorlar.remove(r)
-        belgila(r, 40 if turi(r) else 20)
+        belgila(r, max(int(kutilgan(r)), 20))
         tanlangan.append(arxiv_videosi(r))
     return tanlangan
 
@@ -440,11 +440,17 @@ def buzilgan(mashinalar):
     return yomon >= 2 and yomon * 4 >= len(mashinalar)
 
 
+def mijoz_och():
+    return genai.Client(http_options=types.HttpOptions(timeout=SOROV_VAQTI))
+
+
 def tahlil(client, model, shablon, vid):
+    # fps berilsa, helium videoni bo'laklab qayta-qayta ochmaydi, boshqa modellardek bir marta ko'radi
+    korish = types.VideoMetadata(fps=1) if "helium" in model else None
     javob = client.models.generate_content(
         model=model,
         contents=types.Content(parts=[
-            types.Part(file_data=types.FileData(file_uri=f"https://www.youtube.com/watch?v={vid}")),
+            types.Part(file_data=types.FileData(file_uri=f"https://www.youtube.com/watch?v={vid}"), video_metadata=korish),
             types.Part(text=shablon),
         ]),
         config=types.GenerateContentConfig(response_mime_type="application/json", response_schema=Video),
@@ -523,6 +529,15 @@ def toqima(mashinalar):
                                     for k in ("sotish_sababi", "tolov_usuli", "hujjat"))
 
 
+def unumi():
+    # kanalning bitta videosidan o'rtacha nechta mashina chiqadi; videosi kam kanal o'rtacha 12 ga yaqin turadi
+    soni = {}
+    for r in oqi(VIDEOLAR):
+        if r["holat"].startswith("ok"):
+            soni.setdefault(r["kanal"], []).append(int(r["mashina_soni"] or 0))
+    return {k: (sum(x) + 24) / (len(x) + 2) for k, x in soni.items()}
+
+
 def saqla(v, holat, natija=None):
     meta = [v["id"], v["kanal"], v["sarlavha"], v["joylangan"]]
     if natija:
@@ -542,7 +557,7 @@ def saqla(v, holat, natija=None):
 
 def ishla(modellar, shablon, tanlangan):
     # hamma model bir vaqtda ishlaydi, har biri navbatdan o'ziga video oladi: bittasi band bo'lsa, boshqalari kutib turmaydi
-    mijoz = {m: genai.Client(http_options=types.HttpOptions(timeout=300_000)) for m in modellar}
+    mijoz = {m: mijoz_och() for m in modellar}
     navbat = [v | {"band": 0, "xato": set()} for v in tanlangan]
     tayyor, tugagan, limit_soni, ishda, otdi = dict.fromkeys(modellar, 0), set(), Counter(), {}, 0
     boshlandi = time.time()
@@ -574,7 +589,7 @@ def ishla(modellar, shablon, tanlangan):
                 if not x:
                     natija, tokenlar = ish.result()
                     otdi, limit_soni[model] = otdi + 1, 0
-                    xabar(model, f"ok, {len(natija.mashinalar)} ta mashina", v)
+                    xabar(model, f"ok, {len(natija.mashinalar)} ta mashina ({time.time() - boshi:.0f} s)", v)
                     print("  ", saqla(v, f"ok ({model}) [{tokenlar}]", natija))
                     continue
                 holat = f"xato ({model}): " + str(x)[:200].replace("\n", " ")
@@ -606,6 +621,45 @@ def ishla(modellar, shablon, tanlangan):
                 else:
                     print("  ", saqla(v, holat))
     print(f"Tugadi: {otdi} ta video o'tdi, {len(navbat)} tasi keyingi ishga tushirishga qoldi ({(time.time() - boshlandi) / 60:.0f} daqiqa).")
+
+
+def lite_sinovi(shablon):
+    # vaqtincha: kunlik limiti katta Flash-Lite javobi bazada bor videolar bilan solishtiriladi, hech narsa saqlanmaydi
+    soniya = lambda t: sum(int(x) * 60 ** i for i, x in enumerate(reversed(re.findall(r"\d+", t)[:3])))
+    baza = oqi(MASHINALAR)
+    for model in ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite"):
+        for vid in ("2zIDoTWtz78", "spee-AVSycI"):
+            togri = [r for r in baza if r["video_id"] == vid and {r["soralgan_narx"], r["oxirgi_narx"]} != {"-"}]
+            for _ in range(3):
+                try:
+                    boshi = time.time()
+                    natija, tokenlar = tahlil(mijoz_och(), model, shablon, vid)
+                    break
+                except Exception as x:
+                    print(f"Lite sinovi | {model} | {vid} | {str(x)[:150]}")
+                    if not (vaqtinchalik_xato(x) or limit_xatosi(x)):
+                        natija = None
+                        break
+                    natija = None
+                    time.sleep(65)
+            if not natija:
+                continue
+            topildi = narx = yil = 0
+            farqlar = []
+            for r in togri:
+                mos = [m for m in natija.mashinalar if abs(soniya(m.vaqt) - soniya(r["vaqt"])) <= 20
+                       and m.model.split()[:1] == r["model"].split()[:1]]
+                if not mos:
+                    continue
+                m = min(mos, key=lambda m: abs(soniya(m.vaqt) - soniya(r["vaqt"])))
+                topildi += 1
+                yil += tozala(m.yil, "yil")[:4] == r["yil"][:4]
+                bir_xil = {tozala(m.soralgan_narx, "soralgan_narx"), tozala(m.oxirgi_narx, "oxirgi_narx")} & {r["soralgan_narx"], r["oxirgi_narx"]} - {"-"}
+                narx += bool(bir_xil)
+                if not bir_xil:
+                    farqlar.append(f"{r['vaqt']} {r['model']}: {r['soralgan_narx']}/{r['oxirgi_narx']} o'rniga {m.soralgan_narx}/{m.oxirgi_narx}")
+            print(f"Lite sinovi | {model} | {vid} | bazada {len(togri)}, Lite {len(natija.mashinalar)}, mos topildi {topildi}, narxi bir xil {narx}, "
+                  f"yili bir xil {yil} | {time.time() - boshi:.0f} s | {tokenlar} | farqlar: {farqlar[:6]}")
 
 
 def main():
@@ -673,7 +727,8 @@ def main():
         if v["id"] not in bor:
             v["davra"] = soni.get(v["kanal"], 0) // 2
             soni[v["kanal"]] = soni.get(v["kanal"], 0) + 1
-    kanaldan = sorted((v for v in kanaldan if "davra" in v), key=lambda v: v["davra"])
+    unum = unumi()
+    kanaldan = sorted((v for v in kanaldan if "davra" in v), key=lambda v: (v["davra"], -unum.get(v["kanal"], 12)))
     navbat += [v for v in kanaldan if v["bozor_videosi"]] + [v for v in kanaldan if not v["bozor_videosi"]]
     for v in navbat:
         kalit = (v["kanal"], v["sarlavha"])
@@ -688,7 +743,9 @@ def main():
     # 15 videodan 3 tasi yangi "real savdo", 4 tasi eski, qolgani oddiy bozor; oddiysi yetmasa, joyini eskilari to'ldiradi
     qolda = [v for v in tanlangan if v.get("qolda")][:maks]
     qolgan = [v for v in tanlangan if not v.get("qolda")]
-    savdo = sorted((v for v in qolgan if v.get("savdo")), key=lambda v: not SOTILGAN.search(v["sarlavha"]))[:maks // 5]
+    savdo = [v for v in qolgan if v.get("savdo") and SOTILGAN.search(v["sarlavha"])]
+    # "real savdo" videolari uzun va mashinasi kam, shuning uchun bittadan ortiq olinmaydi
+    savdo = (savdo + [v for v in qolgan if v.get("savdo") and v not in savdo][:1])[:maks // 5]
     oddiy = [v for v in qolgan if not v.get("savdo")]
     joy = max(maks - len(qolda) - len(savdo), 0)
     arxiv = arxivdan(min(max(arxiv_soni, joy - len(oddiy)), joy), bor, chegara.date().isoformat(), savdo_sozlari) if arxiv_soni else []
@@ -698,6 +755,10 @@ def main():
     print(f"Ishlanadigan videolar: {len(tanlangan)} (tanlangan {len(qolda)}, oddiy {len(oddiy)}, yangi savdo {len(savdo)}, eski savdo {len(arxiv)})")
 
     ishla(modellar, shablon, tanlangan)
+    try:
+        lite_sinovi(shablon)
+    except Exception as x:
+        print("Lite sinovi ishlamadi:", x)
 
 
 if __name__ == "__main__":
