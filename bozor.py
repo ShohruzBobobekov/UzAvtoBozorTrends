@@ -444,7 +444,7 @@ def mijoz_och():
     return genai.Client(http_options=types.HttpOptions(timeout=SOROV_VAQTI))
 
 
-def tahlil(client, model, shablon, vid):
+def tahlil(client, model, shablon, vid, kamida=0):
     # fps berilsa, helium videoni bo'laklab qayta-qayta ochmaydi, boshqa modellardek bir marta ko'radi
     korish = types.VideoMetadata(fps=1) if "helium" in model else None
     javob = client.models.generate_content(
@@ -462,6 +462,8 @@ def tahlil(client, model, shablon, vid):
     u = javob.usage_metadata
     if len(javob.parsed.mashinalar) < 3 and toqima(javob.parsed.mashinalar) and u and (u.prompt_token_count or 0) > 50_000:
         raise ValueError("to'qima javob: uzun videoda 1-2 mashina, hamma katak to'la")
+    if len(javob.parsed.mashinalar) < kamida and u and (u.prompt_token_count or 0) > 50_000:
+        raise ValueError(f"chala javob: \"sotilgan mashinalar\" videosidan atigi {len(javob.parsed.mashinalar)} ta mashina yozildi")
     tokenlar = f"kirish {(u.prompt_token_count or 0) + (getattr(u, 'tool_use_prompt_token_count', None) or 0)}, chiqish {(u.candidates_token_count or 0) + (u.thoughts_token_count or 0)}" if u else "-"
     return javob.parsed, tokenlar
 
@@ -574,7 +576,7 @@ def ishla(modellar, shablon, tanlangan):
                 v = next((v for v in navbat if model not in v["xato"]), None)
                 if v:
                     navbat.remove(v)
-                    ishda[hovuz.submit(tahlil, mijoz[model], model, shablon, v["id"])] = (model, v, time.time())
+                    ishda[hovuz.submit(tahlil, mijoz[model], model, shablon, v["id"], 8 if SOTILGAN.search(v["sarlavha"]) else 0)] = (model, v, time.time())
             if not ishda:
                 if not vaqt_bor or not any(m not in tugagan and m not in v["xato"] for v in navbat for m in modellar):
                     break
