@@ -374,7 +374,7 @@ def qolda_berilgan(link):
     vid = video_idsi(link)
     if not vid:
         raise ValueError("video ID topilmadi")
-    eski = next((r for r in oqi(ARXIV) + oqi(KORISHLAR) if r["video_id"] == vid), None)
+    eski = next((r for r in oqi(KORISHLAR) + oqi(ARXIV) if r["video_id"] == vid), None)  # birinchisida sana aniq
     if eski:
         return arxiv_videosi(eski) | {"qolda": True}
     try:
