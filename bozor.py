@@ -86,6 +86,8 @@ class Video(BaseModel):
 
 
 MAYDONLAR = list(Mashina.model_fields)
+# model tafsilotlarni to'qigan videoda ham narxlar bozornikidan 1% ichida chiqqan, shuning uchun faqat shular qoladi
+ISHONCHLI = {"vaqt", "model", "pozitsiya", "yil", "soralgan_narx", "oxirgi_narx", "oxirgi_narx_turi", "valyuta"}
 
 
 def olish(url):
@@ -452,6 +454,8 @@ def tahlil(client, model, shablon, vid):
     if buzilgan(javob.parsed.mashinalar):
         raise ValueError("buzilgan javob: ustunlar siljigan")
     u = javob.usage_metadata
+    if len(javob.parsed.mashinalar) < 3 and toqima(javob.parsed.mashinalar) and u and (u.prompt_token_count or 0) > 50_000:
+        raise ValueError("to'qima javob: uzun videoda 1-2 mashina, hamma katak to'la")
     tokenlar = f"kirish {(u.prompt_token_count or 0) + (getattr(u, 'tool_use_prompt_token_count', None) or 0)}, chiqish {(u.candidates_token_count or 0) + (u.thoughts_token_count or 0)}" if u else "-"
     return javob.parsed, tokenlar
 
@@ -513,16 +517,20 @@ def mashina_qatori(m):
     return list(q.values())
 
 
-def shubhali(mashinalar):
-    # blogerlar har bir egadan sabab va muddatni so'ramaydi; hammasi to'la bo'lsa, model to'qigan bo'lishi mumkin
-    return len(mashinalar) >= 5 and all(tozala(m.sotish_sababi, "sotish_sababi") != "-" and tozala(m.ishonchnoma_muddati, "ishonchnoma_muddati") != "-" for m in mashinalar)
+def toqima(mashinalar):
+    # blogerlar har bir egadan hammasini so'ramaydi: shu uch maydon deyarli hamma mashinada to'la bo'lsa, model ularni o'zi to'qigan
+    return bool(mashinalar) and all(sum(tozala(getattr(m, k), k) not in ("-", "noma'lum") for m in mashinalar) >= 0.8 * len(mashinalar)
+                                    for k in ("sotish_sababi", "tolov_usuli", "hujjat"))
 
 
 def saqla(v, holat, natija=None):
     meta = [v["id"], v["kanal"], v["sarlavha"], v["joylangan"]]
     if natija:
-        if shubhali(natija.mashinalar):
-            holat += " [shubhali: qo'shimcha maydonlar]"
+        if toqima(natija.mashinalar):
+            holat += " [to'qima: faqat narxlar qoldirildi]"
+            for m in natija.mashinalar:
+                for k in set(MAYDONLAR) - ISHONCHLI:
+                    setattr(m, k, "-")
         holat += v.get("arxiv", "")
         yoz(MASHINALAR, META + ["olingan_sana", "bozor"] + MAYDONLAR,
             [meta + [tozala(natija.olingan_sana, "olingan_sana"), tozala(natija.bozor, "bozor")] + mashina_qatori(m) for m in natija.mashinalar])
