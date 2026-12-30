@@ -623,45 +623,6 @@ def ishla(modellar, shablon, tanlangan):
     print(f"Tugadi: {otdi} ta video o'tdi, {len(navbat)} tasi keyingi ishga tushirishga qoldi ({(time.time() - boshlandi) / 60:.0f} daqiqa).")
 
 
-def lite_sinovi(shablon):
-    # vaqtincha: kunlik limiti katta Flash-Lite javobi bazada bor videolar bilan solishtiriladi, hech narsa saqlanmaydi
-    soniya = lambda t: sum(int(x) * 60 ** i for i, x in enumerate(reversed(re.findall(r"\d+", t)[:3])))
-    baza = oqi(MASHINALAR)
-    for model in ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite"):
-        for vid in ("2zIDoTWtz78", "spee-AVSycI"):
-            togri = [r for r in baza if r["video_id"] == vid and {r["soralgan_narx"], r["oxirgi_narx"]} != {"-"}]
-            for _ in range(3):
-                try:
-                    boshi = time.time()
-                    natija, tokenlar = tahlil(mijoz_och(), model, shablon, vid)
-                    break
-                except Exception as x:
-                    print(f"Lite sinovi | {model} | {vid} | {str(x)[:150]}")
-                    if not (vaqtinchalik_xato(x) or limit_xatosi(x)):
-                        natija = None
-                        break
-                    natija = None
-                    time.sleep(65)
-            if not natija:
-                continue
-            topildi = narx = yil = 0
-            farqlar = []
-            for r in togri:
-                mos = [m for m in natija.mashinalar if abs(soniya(m.vaqt) - soniya(r["vaqt"])) <= 20
-                       and m.model.split()[:1] == r["model"].split()[:1]]
-                if not mos:
-                    continue
-                m = min(mos, key=lambda m: abs(soniya(m.vaqt) - soniya(r["vaqt"])))
-                topildi += 1
-                yil += tozala(m.yil, "yil")[:4] == r["yil"][:4]
-                bir_xil = {tozala(m.soralgan_narx, "soralgan_narx"), tozala(m.oxirgi_narx, "oxirgi_narx")} & {r["soralgan_narx"], r["oxirgi_narx"]} - {"-"}
-                narx += bool(bir_xil)
-                if not bir_xil:
-                    farqlar.append(f"{r['vaqt']} {r['model']}: {r['soralgan_narx']}/{r['oxirgi_narx']} o'rniga {m.soralgan_narx}/{m.oxirgi_narx}")
-            print(f"Lite sinovi | {model} | {vid} | bazada {len(togri)}, Lite {len(natija.mashinalar)}, mos topildi {topildi}, narxi bir xil {narx}, "
-                  f"yili bir xil {yil} | {time.time() - boshi:.0f} s | {tokenlar} | farqlar: {farqlar[:6]}")
-
-
 def main():
     kunlar = int(os.getenv("KUNLAR") or 7)
     maks = int(os.getenv("MAKS") or 15)
@@ -755,10 +716,6 @@ def main():
     print(f"Ishlanadigan videolar: {len(tanlangan)} (tanlangan {len(qolda)}, oddiy {len(oddiy)}, yangi savdo {len(savdo)}, eski savdo {len(arxiv)})")
 
     ishla(modellar, shablon, tanlangan)
-    try:
-        lite_sinovi(shablon)
-    except Exception as x:
-        print("Lite sinovi ishlamadi:", x)
 
 
 if __name__ == "__main__":
