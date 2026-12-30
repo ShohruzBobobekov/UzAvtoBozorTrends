@@ -315,7 +315,7 @@ def arxivni_yangila(kesh, savdo_sozlari, istisno):
 
 def arxiv_videosi(r):
     return {"id": r["video_id"], "kanal": r["kanal"], "sarlavha": r["sarlavha"], "joylangan": r["joylangan"],
-            "arxiv": " [arxiv]" if r["aniq"] == "1" else " [arxiv, sana taxminiy]"}
+            "arxiv": {"1": " [arxiv]", "0": " [arxiv, sana taxminiy]"}.get(r.get("aniq"), "")}
 
 
 def arxivdan(soni, bor, chegara, savdo_sozlari):
@@ -374,7 +374,7 @@ def qolda_berilgan(link):
     vid = video_idsi(link)
     if not vid:
         raise ValueError("video ID topilmadi")
-    eski = next((r for r in oqi(ARXIV) if r["video_id"] == vid), None)
+    eski = next((r for r in oqi(ARXIV) + oqi(KORISHLAR) if r["video_id"] == vid), None)
     if eski:
         return arxiv_videosi(eski) | {"qolda": True}
     try:
