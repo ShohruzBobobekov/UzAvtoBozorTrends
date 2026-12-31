@@ -35,6 +35,9 @@ BAND_CHEGARA = 12  # bitta video bir ishda ko'pi bilan shuncha marta "band" javo
 MUDDAT = 90 * 60  # shundan keyin yangi video boshlanmaydi
 SOROV_VAQTI = 600_000  # Google serverining o'z chegarasi 10 daqiqa; 5 daqiqada uzilgan so'rov ham kunlik limitdan yer edi
 QADAM = 5  # shuncha soniyada bir bo'shagan model qidiriladi
+BIRLASHTIRADI = "gemini-4-hydrogen"  # 3 ta qisqa videoni bitta so'rovda xatosiz o'qigani sinovda tekshirilgan model
+BIRGA = 3
+BIRGA_TOKEN = 350_000
 TOSHKENT = ZoneInfo("Asia/Tashkent")
 NS = {"a": "http://www.w3.org/2005/Atom", "yt": "http://www.youtube.com/xml/schemas/2015",
       "media": "http://search.yahoo.com/mrss/"}
@@ -444,28 +447,46 @@ def mijoz_och():
     return genai.Client(http_options=types.HttpOptions(timeout=SOROV_VAQTI))
 
 
-def tahlil(client, model, shablon, vid, kamida=0):
+def yil_izohi(guruh):
+    # ayrim modellar hozirni 2024-yil deb o'ylab, undan yangi mashinalarning hammasiga 2024 yozgan
+    yil = max((int(v["joylangan"][:4]) for v in guruh if v["joylangan"] != "-"), default=date.today().year)
+    return f"Video {yil}-yilda joylangan. Mashinalar orasida {yil - 1}, {yil} va {yil + 1}-yilgilari ham bo'lishi mumkin.\n\n"
+
+
+def tahlil(client, model, shablon, guruh):
     # fps berilsa, helium videoni bo'laklab qayta-qayta ochmaydi, boshqa modellardek bir marta ko'radi
-    korish = types.VideoMetadata(fps=1) if "helium" in model else None
+    korish, soni, qismlar = types.VideoMetadata(fps=1) if "helium" in model else None, len(guruh), []
+    for i, v in enumerate(guruh, 1):
+        if soni > 1:
+            qismlar.append(types.Part(text=f"{i}-video:"))
+        qismlar.append(types.Part(file_data=types.FileData(file_uri=f"https://www.youtube.com/watch?v={v['id']}"), video_metadata=korish))
+    topshiriq = yil_izohi(guruh) + shablon
+    if soni > 1:
+        topshiriq = (f"Yuqorida {soni} ta alohida video berilgan. Har biri uchun alohida yozuv qaytar, yozuvlar tartibi videolar tartibi bilan bir xil "
+                     "bo'lsin. Bir videodagi mashinani boshqasiga yozma, vaqtni har videoning o'z boshidan hisobla. "
+                     "Har bir video uchun quyidagi topshiriqni to'liq bajar.\n\n" + topshiriq)
     javob = client.models.generate_content(
         model=model,
-        contents=types.Content(parts=[
-            types.Part(file_data=types.FileData(file_uri=f"https://www.youtube.com/watch?v={vid}"), video_metadata=korish),
-            types.Part(text=shablon),
-        ]),
-        config=types.GenerateContentConfig(response_mime_type="application/json", response_schema=Video),
+        contents=types.Content(parts=qismlar + [types.Part(text=topshiriq)]),
+        config=types.GenerateContentConfig(response_mime_type="application/json", response_schema=Video if soni == 1 else list[Video]),
     )
     if javob.parsed is None:
         raise ValueError("bo'sh javob: " + (javob.text or "")[:150])
-    if buzilgan(javob.parsed.mashinalar):
-        raise ValueError("buzilgan javob: ustunlar siljigan")
+    natijalar = [javob.parsed] if soni == 1 else javob.parsed
+    if len(natijalar) != soni or soni > 1 and not all(n.mashinalar for n in natijalar):
+        raise ValueError(f"birlashtirilgan javob: {soni} ta videoga {[len(n.mashinalar) for n in natijalar]} ta mashina yozildi")
     u = javob.usage_metadata
-    if len(javob.parsed.mashinalar) < 3 and toqima(javob.parsed.mashinalar) and u and (u.prompt_token_count or 0) > 50_000:
-        raise ValueError("to'qima javob: uzun videoda 1-2 mashina, hamma katak to'la")
-    if len(javob.parsed.mashinalar) < kamida and u and (u.prompt_token_count or 0) > 50_000:
-        raise ValueError(f"chala javob: \"sotilgan mashinalar\" videosidan atigi {len(javob.parsed.mashinalar)} ta mashina yozildi")
-    tokenlar = f"kirish {(u.prompt_token_count or 0) + (getattr(u, 'tool_use_prompt_token_count', None) or 0)}, chiqish {(u.candidates_token_count or 0) + (u.thoughts_token_count or 0)}" if u else "-"
-    return javob.parsed, tokenlar
+    kirish = ((u.prompt_token_count or 0) + (getattr(u, "tool_use_prompt_token_count", None) or 0)) // soni if u else 0
+    chiqish = ((u.candidates_token_count or 0) + (u.thoughts_token_count or 0)) // soni if u else 0
+    for v, natija in zip(guruh, natijalar):
+        n = len(natija.mashinalar)
+        if buzilgan(natija.mashinalar):
+            raise ValueError("buzilgan javob: ustunlar siljigan")
+        if n < 3 and toqima(natija.mashinalar) and kirish > 50_000:
+            raise ValueError("to'qima javob: uzun videoda 1-2 mashina, hamma katak to'la")
+        if n < 8 and SOTILGAN.search(v["sarlavha"]) and kirish > 50_000:
+            raise ValueError(f"chala javob: \"sotilgan mashinalar\" videosidan atigi {n} ta mashina yozildi")
+    return natijalar, f"kirish {kirish}, chiqish {chiqish}" + (f", {soni} tasi birga" if soni > 1 else "")
 
 
 def limit_xatosi(x):
@@ -531,6 +552,32 @@ def toqima(mashinalar):
                                     for k in ("sotish_sababi", "tolov_usuli", "hujjat"))
 
 
+def andozani_ol(mashinalar):
+    # "sotilgan mashinalar" videosida bloger faqat yili va narxini so'raydi: ustun hamma mashinada to'la va yarmidan ko'pi bir xil bo'lsa ("naqd", "yo'q", 0 km), uni model o'zi to'ldirgan
+    n = len(mashinalar)
+    for k in ("probeg", "boyalgan_detallar", "avariya", "tolov_usuli", "hujjat", "xaridor_taklifi"):
+        qiymat = [tozala(getattr(m, k), k).lower() for m in mashinalar]
+        if k == "xaridor_taklifi":  # taklif o'rniga sotilgan narxning o'zi takrorlangan
+            qiymat = ["narxi" if q != "-" and q == tozala(m.oxirgi_narx).lower() else "-" for q, m in zip(qiymat, mashinalar)]
+        elif qiymat.count("-") > 0.1 * n:
+            continue
+        andoza, soni = Counter(qiymat).most_common(1)[0] if n else ("-", 0)
+        if n >= 10 and andoza != "-" and soni * 2 > n:
+            for m, q in zip(mashinalar, qiymat):
+                if q == andoza:
+                    setattr(m, k, "-")
+
+
+def hajmi():
+    # kanalning bitta videosi o'rtacha necha token bo'ladi: qaysi videolar bitta so'rovga sig'ishi shunga qarab bilinadi
+    jami = {}
+    for r in oqi(VIDEOLAR):
+        m = re.search(r"\[kirish (\d+)", r["holat"])
+        if m:
+            jami.setdefault(r["kanal"], []).append(int(m[1]))
+    return {k: sum(x) // len(x) for k, x in jami.items()}
+
+
 def unumi():
     # kanalning bitta videosidan o'rtacha nechta mashina chiqadi; videosi kam kanal o'rtacha 12 ga yaqin turadi
     soni = {}
@@ -548,6 +595,8 @@ def saqla(v, holat, natija=None):
             for m in natija.mashinalar:
                 for k in set(MAYDONLAR) - ISHONCHLI:
                     setattr(m, k, "-")
+        if SOTILGAN.search(v["sarlavha"]):
+            andozani_ol(natija.mashinalar)
         holat += v.get("arxiv", "")
         yoz(MASHINALAR, META + ["olingan_sana", "bozor"] + MAYDONLAR,
             [meta + [tozala(natija.olingan_sana, "olingan_sana"), tozala(natija.bozor, "bozor")] + mashina_qatori(m) for m in natija.mashinalar])
@@ -573,91 +622,69 @@ def ishla(modellar, shablon, tanlangan):
             for model in modellar:
                 if not vaqt_bor or model in tugagan or tayyor[model] > time.time() or any(m == model for m, _, _ in ishda.values()):
                     continue
-                v = next((v for v in navbat if model not in v["xato"]), None)
-                if v:
-                    navbat.remove(v)
-                    ishda[hovuz.submit(tahlil, mijoz[model], model, shablon, v["id"], 8 if SOTILGAN.search(v["sarlavha"]) else 0)] = (model, v, time.time())
+                nomzod = [v for v in navbat if model not in v["xato"]]
+                if nomzod:
+                    # qisqa videolar ularni birlashtira oladigan modelga, qolganlari boshqa modellarga; o'zinikisi tugagani navbatdagisini oladi
+                    v = next((v for v in nomzod if bool(v.get("hajm")) == (model == BIRLASHTIRADI)), nomzod[0])
+                    guruh = [v]
+                    if model == BIRLASHTIRADI and v.get("hajm"):
+                        for u in nomzod:
+                            if u is not v and u.get("hajm") and len(guruh) < BIRGA and sum(g["hajm"] for g in guruh) + u["hajm"] <= BIRGA_TOKEN:
+                                guruh.append(u)
+                    for u in guruh:
+                        navbat.remove(u)
+                    ishda[hovuz.submit(tahlil, mijoz[model], model, shablon, guruh)] = (model, guruh, time.time())
             if not ishda:
                 if not vaqt_bor or not any(m not in tugagan and m not in v["xato"] for v in navbat for m in modellar):
                     break
                 time.sleep(QADAM)
                 continue
             for ish in wait(ishda, timeout=QADAM, return_when=FIRST_COMPLETED).done:
-                model, v, boshi = ishda.pop(ish)
+                model, guruh, boshi = ishda.pop(ish)
                 x = ish.exception()
                 # daqiqalik token limitiga tegmaslik uchun bitta modelga daqiqada bittadan ortiq video yuborilmaydi
                 tayyor[model] = max(boshi + 65, time.time() + 10)
                 sorov_yoz(model, "ok" if not x else "limit" if limit_xatosi(x) else "band" if vaqtinchalik_xato(x) else "xato")
                 if not x:
-                    natija, tokenlar = ish.result()
-                    otdi, limit_soni[model] = otdi + 1, 0
-                    xabar(model, f"ok, {len(natija.mashinalar)} ta mashina ({time.time() - boshi:.0f} s)", v)
-                    print("  ", saqla(v, f"ok ({model}) [{tokenlar}]", natija))
+                    natijalar, tokenlar = ish.result()
+                    otdi, limit_soni[model] = otdi + len(guruh), 0
+                    for v, natija in zip(guruh, natijalar):
+                        xabar(model, f"ok, {len(natija.mashinalar)} ta mashina ({time.time() - boshi:.0f} s)", v)
+                        print("  ", saqla(v, f"ok ({model}) [{tokenlar}]", natija))
                     continue
-                holat = f"xato ({model}): " + str(x)[:200].replace("\n", " ")
-                qaytadi = True
+                holat, qaytadi, birga = f"xato ({model}): " + str(x)[:200].replace("\n", " "), True, f", {len(guruh)} tasi birga" if len(guruh) > 1 else ""
                 if limit_xatosi(x):
                     kvota = kvota_turi(x)
-                    holat += f" [kvota: {kvota}]"
-                    xabar(model, f"limit: {kvota}", v)
+                    xabar(model, f"limit: {kvota}", guruh[0])
                     limit_soni[model] += 1
                     tayyor[model] = time.time() + 60
                     if "PerDay" in kvota or limit_soni[model] >= 5:
                         tugagan.add(model)
-                elif "exceeds the maximum number of tokens" in str(x):
-                    holat, qaytadi = "uzun: video Gemini uchun juda uzun, qayta olinmaydi", False
                 elif "404" in str(x) or "NOT_FOUND" in str(x):
-                    xabar(model, "topilmadi, bu ishda boshqa ishlatilmaydi", v)
+                    xabar(model, "topilmadi, bu ishda boshqa ishlatilmaydi", guruh[0])
                     tugagan.add(model)
                 elif vaqtinchalik_xato(x):
-                    v["band"] += 1
-                    qaytadi = v["band"] < BAND_CHEGARA
+                    for v in guruh:
+                        v["band"] += 1
+                    qaytadi = max(v["band"] for v in guruh) < BAND_CHEGARA
                     tayyor[model] = time.time() + DAM
-                    xabar(model, f"band ({time.time() - boshi:.0f} s)", v)
+                    xabar(model, f"band ({time.time() - boshi:.0f} s{birga})", guruh[0])
+                elif len(guruh) > 1:
+                    for v in guruh:
+                        v["hajm"] = 0  # endi yolg'iz yuboriladi
+                    xabar(model, f"yaroqsiz javob{birga}, endi alohida yuboriladi: {str(x)[:120]}", guruh[0])
+                elif "exceeds the maximum number of tokens" in str(x):
+                    holat, qaytadi = "uzun: video Gemini uchun juda uzun, qayta olinmaydi", False
                 else:
-                    v["xato"].add(model)
-                    qaytadi = any(m not in v["xato"] and m not in tugagan for m in modellar)
-                    print("  ", holat)
-                if qaytadi:
-                    navbat.insert(3, v)
-                else:
-                    print("  ", saqla(v, holat))
+                    guruh[0]["xato"].add(model)
+                    qaytadi = any(m not in guruh[0]["xato"] and m not in tugagan for m in modellar)
+                    xabar(model, f"yaroqsiz javob: {str(x)[:120]}", guruh[0])
+                for v in reversed(guruh):
+                    if qaytadi:
+                        navbat.insert(3, v)
+                    else:
+                        print("  ", saqla(v, holat))
     print(f"Tugadi: {otdi} ta video o'tdi, {len(navbat)} tasi keyingi ishga tushirishga qoldi ({(time.time() - boshlandi) / 60:.0f} daqiqa).")
-
-
-def birlashtirish_sinovi(shablon):
-    # vaqtincha: 3 ta qisqa video (Matiz, Cobalt, Gentra) bitta so'rovda beriladi va bazadagi tayyor javob bilan solishtiriladi, saqlanmaydi
-    vidlar = ["zqmvau89pOQ", "WFf3Dhb0u4g", "qtJrs7AhNHY"]
-    soniya = lambda t: sum(int(x) * 60 ** i for i, x in enumerate(reversed(re.findall(r"\d+", t)[:3])))
-    qismlar = []
-    for i, vid in enumerate(vidlar, 1):
-        qismlar += [types.Part(text=f"{i}-video:"), types.Part(file_data=types.FileData(file_uri=f"https://www.youtube.com/watch?v={vid}"))]
-    qismlar.append(types.Part(text=f"Yuqorida {len(vidlar)} ta alohida video berilgan. Har biri uchun alohida yozuv qaytar, yozuvlar tartibi videolar tartibi bilan "
-                                   "bir xil bo'lsin. Bir videodagi mashinani boshqasiga yozma, vaqtni har videoning o'z boshidan hisobla. "
-                                   "Har bir video uchun quyidagi topshiriqni to'liq bajar.\n\n" + shablon))
-    for model in ("gemini-4-hydrogen", "gemini-3.6-flash", "gemini-4-hydrogen"):
-        boshi, mijoz = time.time(), mijoz_och()
-        try:
-            javob = mijoz.models.generate_content(model=model, contents=types.Content(parts=qismlar),
-                                                  config=types.GenerateContentConfig(response_mime_type="application/json", response_schema=list[Video]))
-        except Exception as x:
-            sorov_yoz(model, "limit" if limit_xatosi(x) else "band" if vaqtinchalik_xato(x) else "xato")
-            print(f"Birlashtirish sinovi | {model} | {time.time() - boshi:.0f} s | {str(x)[:150]}")
-            continue
-        sorov_yoz(model, "ok")
-        u, natija = javob.usage_metadata, javob.parsed or []
-        print(f"Birlashtirish sinovi | {model} | {time.time() - boshi:.0f} s | {len(natija)} ta yozuv | kirish {u.prompt_token_count}, "
-              f"chiqish {(u.candidates_token_count or 0) + (u.thoughts_token_count or 0)}")
-        baza = oqi(MASHINALAR)
-        for vid, n in zip(vidlar, natija):
-            togri = [r for r in baza if r["video_id"] == vid]
-            mos = [(r, min((m for m in n.mashinalar if abs(soniya(m.vaqt) - soniya(r["vaqt"])) <= 25), key=lambda m: abs(soniya(m.vaqt) - soniya(r["vaqt"])), default=None))
-                   for r in togri]
-            narx = sum(bool(m) and bool({tozala(m.soralgan_narx, "soralgan_narx"), tozala(m.oxirgi_narx, "oxirgi_narx")} & {r["soralgan_narx"], r["oxirgi_narx"]} - {"-"})
-                       for r, m in mos)
-            print(f"   {vid} | bazada {len(togri)}, bu yerda {len(n.mashinalar)}, vaqti mos {sum(bool(m) for _, m in mos)}, narxi bir xil {narx}, "
-                  f"yili bir xil {sum(bool(m) and tozala(m.yil, 'yil')[:4] == r['yil'][:4] for r, m in mos)} | modellar {dict(Counter(m.model for m in n.mashinalar))}")
-        return
 
 
 def main():
@@ -747,15 +774,13 @@ def main():
     oddiy = [v for v in qolgan if not v.get("savdo")]
     joy = max(maks - len(qolda) - len(savdo), 0)
     arxiv = arxivdan(min(max(arxiv_soni, joy - len(oddiy)), joy), bor, chegara.date().isoformat(), savdo_sozlari) if arxiv_soni else []
-    oddiy = oddiy[:joy - len(arxiv)]
+    oddiy, hajm = oddiy[:joy - len(arxiv)], hajmi()
+    for v in oddiy:
+        v["hajm"] = hajm.get(v["kanal"], 0)
     tanlangan = (qolda + arala([oddiy, arxiv, savdo]))[:maks]
     arxiv_hisoboti(bajarilganlar())
     print(f"Ishlanadigan videolar: {len(tanlangan)} (tanlangan {len(qolda)}, oddiy {len(oddiy)}, yangi savdo {len(savdo)}, eski savdo {len(arxiv)})")
 
-    try:
-        birlashtirish_sinovi(shablon)
-    except Exception as x:
-        print("Birlashtirish sinovi ishlamadi:", x)
     ishla(modellar, shablon, tanlangan)
 
 

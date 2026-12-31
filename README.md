@@ -29,7 +29,7 @@ Dastur kanallar ro'yxatidagi yangi mashina bozori videolarini topadi, har birini
 Actions → "Bozor videolari" → Run workflow. Maydonlar:
 
 - `kunlar`: oxirgi necha kunda joylangan videolar olinsin (standart 7).
-- `maks`: bir marta ishga tushganda nechta video ishlansin (standart 15). Hamma model bir vaqtda ishlaydi, har birining bepul limiti kuniga 20 so'rov.
+- `maks`: bir marta ishga tushganda nechta video ishlansin (standart 15). Hamma model bir vaqtda ishlaydi, har birining bepul limiti kuniga 20 so'rov. `gemini-4-hydrogen` 3 tagacha qisqa videoni bitta so'rovda o'qiydi.
 - `arxiv`: nechtasi eski "real savdo" videosi bo'lsin (standart 4). Avval butun yil siyrak, keyin oralari to'ladi.
 - `linklar`: ro'yxatda yo'q kanaldan bitta-ikkita video kerak bo'lsa, linklarini bo'sh joy bilan yozing.
 - `model`: Gemini modeli. "Model topilmadi" xatosi chiqsa, shu yerga boshqa model nomini yozing.
