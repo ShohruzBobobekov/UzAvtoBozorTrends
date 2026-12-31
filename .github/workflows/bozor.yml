@@ -8,13 +8,13 @@ on:
         default: "7"
       maks:
         description: "Bir marta ishga tushganda nechta video"
-        default: "15"
+        default: "70"
       diler:
         description: "Bozor bo'lmagan videolar (diler, avtosalon) soni"
         default: "3"
       arxiv:
         description: "Eski real savdo videolari soni"
-        default: "4"
+        default: "25"
       linklar:
         description: "Qo'shimcha video linklari (bo'sh joy bilan ajrating)"
         default: ""

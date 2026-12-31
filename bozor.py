@@ -450,7 +450,7 @@ def mijoz_och():
 def yil_izohi(guruh):
     # ayrim modellar hozirni 2024-yil deb o'ylab, undan yangi mashinalarning hammasiga 2024 yozgan
     yil = max((int(v["joylangan"][:4]) for v in guruh if v["joylangan"] != "-"), default=date.today().year)
-    return f"Video {yil}-yilda joylangan. Mashinalar orasida {yil - 1}, {yil} va {yil + 1}-yilgilari ham bo'lishi mumkin.\n\n"
+    return f"Video {yil}-yilda joylangan. Mashinalar orasida {yil - 2}, {yil - 1} va {yil}-yilgilari ham bo'lishi mumkin.\n\n"
 
 
 def tahlil(client, model, shablon, guruh):
