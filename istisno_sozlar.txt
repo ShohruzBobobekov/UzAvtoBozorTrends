@@ -24,3 +24,6 @@ muravey
 муравей
 efir
 эфир
+kabutar
+кабутар
+pres narx
