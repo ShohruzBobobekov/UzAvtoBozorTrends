@@ -673,6 +673,9 @@ def ishla(modellar, shablon, tanlangan):
                     for v in guruh:
                         v["hajm"] = 0  # endi yolg'iz yuboriladi
                     xabar(model, f"yaroqsiz javob{birga}, endi alohida yuboriladi: {str(x)[:120]}", guruh[0])
+                elif "PERMISSION_DENIED" in str(x):
+                    qaytadi = False  # video yopilgan yoki o'chirilgan, boshqa model ham ocholmaydi
+                    xabar(model, "video yopiq, o'tkazib yuborildi", guruh[0])
                 elif "exceeds the maximum number of tokens" in str(x):
                     holat, qaytadi = "uzun: video Gemini uchun juda uzun, qayta olinmaydi", False
                 else:
